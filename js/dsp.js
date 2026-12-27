@@ -111,7 +111,7 @@ export class StringEar {
     this.setStrings(strings);
   }
   setStrings(strings) { this.strings = strings; this.lock = null; this.reset(); }
-  reset() { this.quiet = null; this.before = null; this.past = []; this.held = null; this.since = 99; this.lost = 0; }
+  reset() { this.quiet = null; this.before = null; this.past = []; this.held = null; this.earlier = null; this.since = 99; this.lost = 0; }
 
   spectrum(x) {
     const { re, im, n, length, window: w, lo, bins, scale } = this;
@@ -135,16 +135,22 @@ export class StringEar {
     // A fresh pluck: whatever was ringing just before it belongs to other strings.
     const old = this.past[0];
     this.since++;
-    if (old && total > old.total * 2 && this.since > 5) { this.before = old.p; this.since = 0; this.held = null; }
+    // (It takes ten looks for one pluck to fill the window, so don't count it twice.)
+    if (old && total > old.total * 2 && this.since > 10) { this.before = old.p; this.earlier = this.held; this.since = 0; this.held = null; }
+    else if (this.before) for (let b = 0; b < bins; b++) this.before[b] *= 0.94;
     this.past.push({ p, total });
     if (this.past.length > 5) this.past.shift();
     const clean = new Float64Array(bins);
     for (let b = 0; b < bins; b++) clean[b] = Math.max(0, p[b] - 3 * this.quiet[b] - (this.before ? 1.5 * this.before[b] : 0));
-    const peaks = this.peaks(p, clean), found = peaks.length ? this.explain(peaks) : null;
+    const peaks = this.seen = this.peaks(p, clean), found = peaks.length ? this.explain(peaks) : null;
     // One pluck is one string: as it fades it can start to look like another, so hold on to it.
-    if (found) { this.held = found.index; this.lost = 0; }
-    else if (++this.lost > 12) this.held = null;
-    return found;
+    if (found) {
+      this.held = found.index;
+      this.lost = 0;
+      // The same string plucked again: what rang before is not another string, so stop taking it off.
+      if (this.since > 4 && found.index === this.earlier) this.before = this.earlier = null;
+    } else if (++this.lost > 12) this.held = null;
+    return found && { ...found, since: this.since };
   }
 
   peaks(p, clean) {
@@ -182,19 +188,22 @@ export class StringEar {
       if (index < 0 || Math.abs(off) > reach) continue;
       // How much of the sound do this note's overtones explain, and how many of them are there?
       let held = 0, full = 0, there = 0, sum = 0, weight = 0;
+      // As a string we already know fades, its overtones drop into the noise one by one. Only miss
+      // those that should still be clear of it, taking each to be 6 dB weaker than the one before.
+      const known = index === this.held && this.since > 4;
       for (let h = 1; h <= 10 && h * guess < TOP_HZ - 60; h++) {
         const slack = h < 5 ? 0.012 : 0.018;
         let hit = null;
         for (const q of peaks) if (Math.abs(q.hz / (h * guess) - 1) < slack && (!hit || q.amp > hit.amp)) hit = q;
         const b = h > 6 ? 0 : (h * guess < 140 ? 0.25 : 1) * 0.85 ** (h - 1);
-        full += b;
+        if (hit || !known || lead.over / 4 ** Math.abs(h - k) > 14) full += b;
         if (!hit) continue;
         there += b;
         held += hit.amp;
         if (h <= 5) { const w = hit.amp / h ** 0.5; sum += w * hit.hz / h; weight += w; }
       }
       if (!weight) continue;
-      const score = held / all * (there / full) ** 0.7 * (1 - 0.02 * Math.min(4, Math.abs(off))) * (index === this.held && this.since > 4 ? 1.6 : 1);
+      const score = held / all * (there / full) ** 0.7 * (1 - 0.02 * Math.min(4, Math.abs(off))) * (known ? 1.6 : 1);
       if (!best || score > best.score) {
         const hz = sum / weight;
         best = { index, hz, off: hzToMidi(hz) - this.strings[index].midi, score, db: 20 * Math.log10(all) };
@@ -205,28 +214,47 @@ export class StringEar {
 }
 
 // Turns single looks into a steady needle.
+// A string plucked hard is stretched, so it starts sharp and sinks as it fades, by 40 cents or
+// more on a slack string. Pitch and loudness fall together, so a line through the two shows where
+// the string will settle, and the needle can go there at once instead of sliding down with it.
+const LEARN = 0.7;   // seconds after the pluck; later changes are more likely the peg being turned
 export class Needle {
   constructor() { this.reset(); }
-  reset() { this.history = []; this.index = null; this.last = -9; }
+  reset() { this.points = []; this.shown = []; this.index = this.next = null; this.last = -9; }
   // heard: from StringEar.hear, time in seconds
   update(heard, time) {
-    if (!heard) {
-      if (time - this.last > 0.4) this.history = [];
-      return null;
-    }
+    if (!heard) return null;
     // One odd look doesn't change the string; two in a row do.
     if (heard.index !== this.index) {
-      if (this.next !== heard.index) { this.next = heard.index; if (this.history.length) return null; }
-      this.history = [];
+      if (this.next !== heard.index) { this.next = heard.index; if (this.points.length) return null; }
+      this.points = [];
       this.index = heard.index;
     }
     this.next = null;
-    if (time - this.last > 0.6) this.history = [];
+    if (time - this.last > 0.6 || heard.since < 4) this.points = [];
     this.last = time;
-    this.history.push(heard.off * 100);
-    if (this.history.length > 7) this.history.shift();
-    if (this.history.length < 3) return null;
-    return { index: this.index, cents: median(this.history), hz: heard.hz, db: heard.db, score: heard.score };
+    if (!this.points.length) { this.shown = []; this.began = time; this.top = this.slide = 0; }
+    const amp = 10 ** (heard.db / 20);
+    this.top = Math.max(this.top, amp);
+    this.points.push({ cents: heard.off * 100, amp });
+    if (this.points.length < 3) return null;
+    if (time - this.began < LEARN) this.learn();
+    else if (this.points.length > 30) this.points.shift();
+    // From what is heard now, take off what it still has to sink.
+    const lately = this.points.slice(-5), now = median(lately.map(q => q.cents)), left = median(lately.map(q => q.amp)) / this.top;
+    this.shown.push(now - this.slide * Math.max(0, left - 0.15));
+    if (this.shown.length > 5) this.shown.shift();
+    return { index: this.index, cents: median(this.shown), now, slide: this.slide, began: this.began, db: heard.db, score: heard.score };
+  }
+  // The slope: how many cents the string sinks between its loudest and silence.
+  learn() {
+    const { points: p, top } = this, n = p.length;
+    let mx = 0, my = 0;
+    for (const q of p) { mx += q.amp / top / n; my += q.cents / n; }
+    let xx = 0, xy = 0;
+    for (const q of p) { const dx = q.amp / top - mx; xx += dx * dx; xy += dx * (q.cents - my); }
+    // Until the loudness has moved enough to say, assume few.
+    this.slide = Math.max(0, Math.min(90, xy / (xx + 0.05)));
   }
 }
 

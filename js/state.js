@@ -8,25 +8,29 @@ export const ear = new Ear();
 export const state = { view: 'tune' };
 
 const KEY = 'jojo.v1';
-const blank = () => ({ tuner: [], chords: [], strum: [], runs: [] });
+const blank = () => ({ tuner: [], unclear: [], chords: [], strum: [], runs: [] });
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
 export const saved = { instrument: 'guitar', delay: null, strumBpm: 70, playBpm: 70, every: 3, log: blank(), ...load() };
-saved.log.tuner = saved.log.tuner.filter(x => 'cents' in x);   // drop entries from the first tuner
+saved.log = { ...blank(), ...saved.log };
+saved.log.tuner = saved.log.tuner.filter(x => 'began' in x);   // drop entries from earlier tuners
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private mode: nothing is kept, all else works */ }
 }
 export function note(kind, entry, keep = 60) {
   saved.log[kind].push(entry);
   if (saved.log[kind].length > keep) saved.log[kind].shift();
+  noted();
+}
+// Call after changing an entry that is already in the log.
+export function noted() {
   save();
   document.dispatchEvent(new Event('jojo-log'));
 }
 export function clearLog() {
   saved.log = blank();
-  save();
-  document.dispatchEvent(new Event('jojo-log'));
+  noted();
 }
 
 // How far behind the click a perfectly timed strum arrives, in seconds.

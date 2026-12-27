@@ -24,6 +24,16 @@ function sound(seconds, draw) {
   for (let i = 0; i < x.length; i++) x[i] += (rand() - 0.5) * 0.002;
   return x;
 }
+// A string plucked hard starts sharp and sinks as it fades.
+function sink(x, cents, from) {
+  const y = new Float32Array(x.length);
+  for (let i = 0, p = 0; i < y.length && p + 1 < x.length; i++) {
+    const j = Math.floor(p);
+    y[i] = x[j] * (1 - p + j) + x[j + 1] * (p - j);
+    p += 2 ** (i < from * FS ? 0 : cents * Math.exp((from - i / FS) / 0.8) / 1200);
+  }
+  return y;
+}
 // A new strum stops the strings that were ringing.
 const strum = (x, notes, at, stop) => notes.filter(m => m !== null).forEach((m, i) => pluck(x, m, at + i * 0.01, 0.12 + rand() * 0.08, 1, stop));
 
@@ -48,6 +58,16 @@ for (const name of Object.keys(INSTRUMENTS)) {
 
   test(`${name}: a string that sounds mostly like its octave is still itself`, () => {
     strings.forEach((s, i) => assert.equal(tune(sound(1.2, y => pluck(y, s.midi, 0.3, 0.2, 0.12)))?.index, i, `string ${s.number}`));
+  });
+
+  test(`${name}: a hard pluck is shown where it will settle, not where it starts`, () => {
+    strings.forEach((s, i) => {
+      const got = tune(sink(sound(1.2, y => pluck(y, s.midi, 0.3)), 40, 0.3));
+      assert.equal(got?.index, i, `string ${s.number}`);
+      assert.ok(got.now > 12, `string ${s.number}: still sounding ${got.now} sharp`);
+      assert.ok(Math.abs(got.cents) < 10, `string ${s.number}: showed ${got.cents}`);
+      assert.ok(got.slide > 22, `string ${s.number}: slide ${got.slide}`);
+    });
   });
 
   test(`${name}: the tuner follows new plucks while old ones ring, and stays quiet in silence`, () => {

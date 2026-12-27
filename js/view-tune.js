@@ -1,10 +1,12 @@
-import { Needle, StringEar, median, midiToHz, noteName } from './dsp.js';
+import { Needle, StringEar, median, midiToHz, noteName, toDb } from './dsp.js';
 import { INSTRUMENTS } from './instruments.js';
-import { $, ear, make, note, saved, state, tint } from './state.js';
+import { $, ear, make, note, noted, saved, state, tint } from './state.js';
 
 const GOOD = 5, STILL_GOOD = 7;    // cents: once in tune, a small wobble doesn't undo it
-let listener, needle = new Needle(), lock = null, panes = [], done = new Set(), logged = {};
-let steady = 0, lastRead = 0, lastShown = 0, trail = [];
+const HARD = 22;                   // cents a string sinks after a hard pluck
+const HELP = 'Pluck one string at a time and let it ring. Tap a string above to listen for only that one.';
+let listener, needle = new Needle(), lock = null, panes = [], done = new Set(), pluck = null;
+let steady = 0, lastRead = 0, lastShown = 0, lastNoted = 0, lastUnclear = 0, trail = [];
 export const looks = { clear: 0, unclear: 0 };
 
 export function mountTune() {
@@ -20,9 +22,16 @@ export function mountTune() {
     listener.lock = lock;
     const heard = listener.hear(ear.latest(listener.length));
     if (heard) looks.clear++;
-    else if (ear.level > ear.floor * 3) looks.unclear++;
+    else if (ear.level > ear.floor * 3) {
+      looks.unclear++;
+      // For the report: what was in a loud sound that no string could be made of.
+      if (listener.seen.length && Math.abs(t - lastUnclear) > 0.7) {
+        lastUnclear = t;
+        note('unclear', { on: saved.instrument, db: Math.round(toDb(ear.level)), lock: lock === null ? '' : strings[lock].note + strings[lock].number, peaks: listener.seen.slice(0, 6).map(q => `${Math.round(q.hz)}:${Math.round(toDb(q.amp))}`).join(' ') }, 10);
+      }
+    }
     const now = needle.update(heard, t);
-    if (now) show(now, t);
+    if (now) { show(now, t); jot(now, t); }
     else if (lastShown && t - lastShown > 2.5) idle();
   });
 }
@@ -31,7 +40,7 @@ export function resetTune() {
   const { strings } = INSTRUMENTS[saved.instrument];
   lock = null;
   done = new Set();
-  logged = {};
+  pluck = null;
   listener?.setStrings(strings);
   needle.reset();
   $('#tune-strings').style.setProperty('--count', strings.length);
@@ -65,9 +74,10 @@ function idle() {
   $('#tune-word').textContent = lock !== null ? `Pluck string ${strings[lock].number}` : done.size === strings.length ? 'All strings in tune' : 'Pluck any string';
   if (lock !== null) tint(pane, strings[lock].note);
   $('#tune-cents').textContent = '';
+  $('#tune-help').textContent = HELP;
 }
 
-function show({ index, cents, db, score }, t) {
+function show({ index, cents, slide, began }, t) {
   const { strings } = INSTRUMENTS[saved.instrument], s = strings[index];
   if (trail.index !== index) { trail = []; trail.index = index; steady = 0; }
   trail.push(cents);
@@ -85,15 +95,20 @@ function show({ index, cents, db, score }, t) {
     ? `${Math.abs(off)} cents ${off < 0 ? 'low' : 'high'}`
     : `Sounding ${noteName(s.midi + cents / 100)}, needs ${s.note}`;
   if (steady === 6) { done.add(index); panes[index].classList.add('lit'); }
-  // For the report: each string as heard, once it has settled, in tune or not.
-  if (trail.length === 12) {
-    const mid = median(trail), key = s.note + s.number, was = logged[key];
-    if (was === undefined || Math.abs(was - mid) > 4) {
-      logged[key] = mid;
-      note('tuner', {
-        on: saved.instrument, string: key, hz: +midiToHz(s.midi + mid / 100).toFixed(2), cents: Math.round(mid),
-        wobble: +median(trail.map(c => Math.abs(c - mid))).toFixed(1), db: Math.round(db), score: +score.toFixed(2), lock: lock !== null,
-      });
-    }
-  }
+  $('#tune-help').textContent = slide > HARD && t - began > 0.7 ? 'A hard pluck starts sharp, then sinks. Pluck softer and it settles sooner.' : HELP;
+}
+
+// For the report: one entry per pluck, kept up to date while the string rings.
+function jot({ index, cents, now, slide, began, db, score }, t) {
+  const { strings } = INSTRUMENTS[saved.instrument], s = strings[index], string = s.note + s.number;
+  if (pluck?.began !== began || pluck.string !== string) pluck = { on: saved.instrument, string, began, first: Math.round(now), top: Math.round(db), lock: lock !== null };
+  pluck.top = Math.max(pluck.top, Math.round(db));
+  if (trail.length < 12 || t - lastNoted < 0.3) return;
+  lastNoted = t;
+  Object.assign(pluck, {
+    cents: Math.round(cents), hz: +midiToHz(s.midi + cents / 100).toFixed(2), slide: Math.round(slide), db: Math.round(db), seconds: +(t - began).toFixed(1),
+    wobble: +median(trail.map(c => Math.abs(c - median(trail)))).toFixed(1), score: +score.toFixed(2),
+  });
+  if (pluck.kept) noted();
+  else { pluck.kept = true; note('tuner', pluck); }
 }

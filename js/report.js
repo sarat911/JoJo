@@ -48,7 +48,16 @@ function build() {
   out.push(d ? `Delay ${Math.round(d.seconds * 1000)} ms, spread ${(d.spread * 1000).toFixed(1)}, from ${d.heard} ${d.from}, clicks taken for strums ${d.fooled ?? '?'}; browser says out ${Math.round((ear.ctx?.outputLatency || 0) * 1000)}` : 'Delay not measured');
   for (const on of Object.keys(INSTRUMENTS)) {
     const t = log.tuner.filter(x => x.on === on), c = log.chords.filter(x => x.on === on);
-    if (t.length) out.push('', `${on} tuner (${looks.clear} clear looks, ${looks.unclear} unclear)`, ...t.slice(-18).map(x => `  ${x.string} ${x.hz} Hz, ${x.cents > 0 ? '+' : ''}${x.cents} cents ±${x.wobble}, ${x.db} dB, fit ${x.score}${x.lock ? ', string chosen' : ''}`));
+    const lost = log.unclear.filter(x => x.on === on), sign = v => (v > 0 ? '+' : '') + v;
+    if (t.length || lost.length) {
+      out.push('', `${on} tuner (${looks.clear} clear looks, ${looks.unclear} unclear)`);
+      for (const { note: n, number } of INSTRUMENTS[on].strings) {
+        const mine = t.filter(x => x.string === n + number);
+        out.push(`${n}${number}: ${mine.length ? `${mine.length} pluck${mine.length > 1 ? 's' : ''}` : 'not heard'}`);
+        out.push(...mine.slice(-3).map(x => `  ${sign(x.cents)} cents (${x.hz} Hz) ±${x.wobble}, first ${sign(x.first)}, slide ${x.slide}, ${x.top} to ${x.db} dB in ${x.seconds} s, fit ${x.score}${x.lock ? ', string chosen' : ''}`));
+      }
+      if (lost.length) out.push('unclear sounds', ...lost.map(x => `  ${x.db} dB${x.lock ? ` for ${x.lock}` : ''}: ${x.peaks}`));
+    }
     if (c.length) {
       out.push('', `${on} chords`);
       for (const name of INSTRUMENTS[on].set) {
