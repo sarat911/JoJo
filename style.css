@@ -110,6 +110,8 @@ svg .string.now { stroke: #d81b41; stroke-width: 7; animation: ring .09s infinit
 svg .num.now { font-size: 24px; }
 svg .string.ok { stroke-width: 6; }
 .chord-says { display: grid; gap: 12px; justify-items: start; }
+.heard { animation: pop .3s; }
+@keyframes pop { from { transform: translateY(-7px); } }
 .chord-says .tip { font-size: 18px; max-width: 46ch; min-height: 4.5em; }
 .notes { display: flex; gap: var(--gap); min-height: 44px; }
 .notes li { width: 52px; height: 44px; display: grid; place-items: center; font: 900 22px/1 var(--chord); background: var(--glass); border: 3px solid var(--lead); }
@@ -239,6 +241,6 @@ svg .string.ok { stroke-width: 6; }
   .under { flex-wrap: nowrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .live .needle, svg .string.now, .hit.beat { animation: none; }
+  .live .needle, svg .string.now, .hit.beat, .heard { animation: none; }
   .needle, .tune-pane { transition: none; }
 }

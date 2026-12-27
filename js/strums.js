@@ -18,7 +18,6 @@ export class StrumWatch {
   close() { this.stopListening(); this.waiting = []; }
   block(samples, frame, deaf) {
     if (deaf) { this.finder.reset(); this.waiting = []; return; }
-    this.finder.setFloor(this.ear.floor);
     for (const hit of this.finder.push(samples, frame)) {
       this.onStrum({ time: hit.index / this.ear.rate, level: hit.level, index: hit.index });
     }

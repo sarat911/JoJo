@@ -1,6 +1,6 @@
 // The mic, the click, and a plucked-string sound. Everything shares one audio clock.
 
-import { OnsetFinder, median, midiToHz, rms } from './dsp.js';
+import { Band, OnsetFinder, median, midiToHz, rms } from './dsp.js';
 
 const CLICK_HZ = 4200, ACCENT_HZ = 5200, CLICK_SECONDS = 0.014;
 
@@ -35,7 +35,9 @@ export class Ear {
     this.silent = new GainNode(this.ctx, { gain: 0 });
     this.source.connect(this.tap).connect(this.silent).connect(this.ctx.destination);
     this.settings = this.stream.getAudioTracks()[0].getSettings?.() || {};
+    this.band = new Band(this.rate, 90, 2600); // where strings sound: no rumble, no hiss
     this.floor = 0;
+    this.rawFloor = 0;
     this.blocks = [];
     this.first = 0;
     this.on = true;
@@ -73,14 +75,17 @@ export class Ear {
     if (!this.first) this.first = frame;
     for (let i = 0; i < samples.length; i++) this.ring[(frame + i) % this.size] = samples[i];
     this.end = frame + samples.length;
-    const level = rms(samples);
+    this.scratch = this.band.run(samples, this.scratch);
+    const level = rms(this.scratch);
     this.level = Math.max(level, this.level * 0.86);
-    // Room noise: the quietest quarter second lately.
-    this.blocks.push(level);
+    // Room noise: the quietest quarter second lately, in the strings' range and overall.
+    this.blocks.push([level, rms(samples)]);
     if (this.blocks.length >= Math.round(0.25 * this.rate / samples.length)) {
-      const quiet = Math.sqrt(this.blocks.reduce((s, v) => s + v * v, 0) / this.blocks.length);
+      const quiet = k => Math.sqrt(this.blocks.reduce((sum, v) => sum + v[k] * v[k], 0) / this.blocks.length);
+      const settle = (was, now) => (now > 0 ? (was ? Math.min(now, was * 1.003) : now) : was);
+      this.floor = settle(this.floor, quiet(0));
+      this.rawFloor = settle(this.rawFloor, quiet(1));
       this.blocks = [];
-      if (quiet > 0) this.floor = this.floor ? Math.min(quiet, this.floor * 1.01) : quiet;
     }
     const deaf = frame / this.rate < this.deafUntil;
     for (const fan of this.fans) fan(samples, frame, deaf);
@@ -188,7 +193,6 @@ export class Ear {
     const mid = median(found), spread = median(found.map(v => Math.abs(v - mid)));
     // Does this speaker rattle enough for a click to pass as a strum? Then ask for more than that.
     const finder = new OnsetFinder(fs), from = Math.round((first - 0.4) * fs);
-    finder.setFloor(this.floor);
     const fooled = finder.push(this.slice(from, Math.round((count * step + 0.8) * fs)), from).map(h => h.level);
     const leak = fooled.length > 1 ? Math.max(...fooled) * 1.6 : 0;
     return { ok: spread < 0.012, heard: found.length, seconds: mid, spread, leak, fooled: fooled.length };

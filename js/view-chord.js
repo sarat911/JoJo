@@ -1,4 +1,4 @@
-import { NOTE_NAMES, PitchFinder, hzToMidi, median, noteName, toDb, triad } from './dsp.js';
+import { NOTE_NAMES, StringEar, median, noteName, toDb, triad } from './dsp.js';
 import { chordSvg } from './diagram.js';
 import { INSTRUMENTS, chordNotes } from './instruments.js';
 import { hearChord } from './judge.js';
@@ -6,7 +6,7 @@ import { $, ear, make, note, saved, state, tint } from './state.js';
 import { StrumWatch } from './strums.js';
 
 const FINGERS = ['', 'index', 'middle', 'ring', 'little'];
-let chord, watch, picks = [], lit = new Set(), each = null, finder;
+let chord, watch, picks = [], lit = new Set(), each = null;
 
 export function mountChord() {
   $('#chord-hear').onclick = () => {
@@ -14,6 +14,16 @@ export function mountChord() {
     say(`This is ${chord}`, 'Listen, then strum it yourself.');
   };
   $('#chord-each').onclick = () => (each ? stopEach() : startEach());
+  // While strings are being checked, keep a running note of which one sounds.
+  ear.listen((samples, frame, deaf) => {
+    if (!each || deaf || state.view !== 'chord' || ear.end - ear.first < each.ear.length) return;
+    const t = ear.end / ear.rate;
+    if (t - each.last < 0.042) return;
+    each.last = t;
+    const heard = each.ear.hear(ear.latest(each.ear.length));
+    if (heard) each.heard.push({ t, ...heard });
+    if (each.heard.length > 40) each.heard.shift();
+  });
 }
 export function resetChord() {
   const { set } = INSTRUMENTS[saved.instrument];
@@ -67,6 +77,8 @@ function strum(hit) {
     notes(j.notes);
     const word = j.verdict === 'right' ? `That’s ${chord}` : j.verdict === 'nearly' ? `Nearly ${chord}` : j.sounded ? `That sounded like ${j.sounded}` : `Not ${chord} yet`;
     say(word, j.tip || (j.clean ? 'Every note is ringing.' : ''));
+    const el = $('#chord-word');                                // a small jump shows this strum was heard
+    el.classList.remove('heard'); void el.offsetWidth; el.classList.add('heard');
     if (j.verdict === 'right') { lit.add(chord); picks[INSTRUMENTS[saved.instrument].set.indexOf(chord)].classList.add('lit'); }
     note('chords', {
       on: saved.instrument, want: chord, got: j.verdict, sounded: j.sounded, score: +j.score.toFixed(2), rival: j.rival + ' ' + j.rivalScore.toFixed(2),
@@ -80,7 +92,11 @@ function strum(hit) {
 function startEach() {
   const { strings, chords } = INSTRUMENTS[saved.instrument], { frets, fingers } = chords[chord];
   if (!ear.on) return say('Turn on the mic first');
-  each = { at: -1, marks: strings.map(() => ''), rows: [], busy: false };
+  const notes_ = chordNotes(saved.instrument, chord);
+  each = {
+    at: -1, marks: strings.map(() => ''), rows: [], busy: false, last: 0, heard: [],
+    ear: new StringEar(ear.rate, strings.map((s, i) => ({ midi: notes_[i] ?? s.midi }))),
+  };
   each.rows = strings.map((s, i) => make('li', { hidden: frets[i] < 0 },
     make('b', { textContent: `String ${s.number}` }),
     make('span', { textContent: frets[i] === 0 ? 'open' : `fret ${frets[i]}, ${FINGERS[fingers[i]]} finger` }),
@@ -113,33 +129,29 @@ function pluckCheck(hit) {
   const run = each, i = each.at, { strings, chords } = INSTRUMENTS[saved.instrument];
   const want = chordNotes(saved.instrument, chord)[i], fret = chords[chord].frets[i];
   run.busy = true;
-  if (!finder || finder.fs !== ear.rate) finder = new PitchFinder(ear.rate, 4096);
   setTimeout(() => {
     run.busy = false;
     if (each !== run) return;
-    // Several looks at the half second after the pluck.
-    const reads = [];
-    for (let k = 0; k < 7; k++) {
-      const from = Math.round(hit.index + (0.05 + k * 0.05) * ear.rate);
-      const r = finder.find(ear.slice(from, finder.size));
-      if (r.clarity > 0.86 && r.rms > ear.floor * 2.2) reads.push(hzToMidi(r.hz));
-    }
+    // What sounded in the half second after the pluck.
+    const reads = run.heard.filter(h => h.t > hit.time + 0.13 && h.t < hit.time + 0.62);
     const row = run.rows[i].querySelector('em'), n = strings[i].number;
     if (reads.length < 4) {
       row.textContent = 'muted';
       return say(`String ${n} is muted`, fret ? `Press just behind fret ${fret}, on your fingertip, and pluck it again.` : 'A finger is touching it. Arch your fingers and pluck it again.');
     }
-    const m = median(reads);
+    // The string most looks agree on, and the note it gave.
+    const votes = strings.map((_, k) => reads.filter(h => h.index === k).length), who = votes.indexOf(Math.max(...votes));
+    const m = run.ear.strings[who].midi + median(reads.filter(h => h.index === who).map(h => h.off));
     if (Math.abs(m - want) <= 0.6) {
       run.marks[i] = 'ok';
       row.textContent = 'rings';
       return nextString();
     }
     row.textContent = '';
-    const other = strings.findIndex((s, k) => k !== i && chordNotes(saved.instrument, chord)[k] !== null && Math.abs(chordNotes(saved.instrument, chord)[k] - m) < 0.6);
+    const other = who !== i && Math.abs(m - run.ear.strings[who].midi) < 0.6 ? who : -1;
     if (other >= 0 && run.marks[other] === 'ok') say(`I still hear string ${strings[other].number}`, `Rest your palm on the strings to stop them, then pluck string ${n}.`);
     else if (other >= 0) say(`That was string ${strings[other].number}`, `Pluck string ${n}, the one marked in the picture.`);
     else if (fret && Math.abs(m - strings[i].midi) < 0.6) say(`String ${n} is ringing open`, `Press harder at fret ${fret} and pluck it again.`);
     else say(`String ${n} sounds like ${noteName(m)}`, `It should be ${noteName(want)}. ${fret ? `Check you’re at fret ${fret}.` : 'It should be open. Check your tuning too.'}`);
-  }, 520);
+  }, 640);
 }

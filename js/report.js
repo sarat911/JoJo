@@ -4,6 +4,7 @@ import { toWav } from './audio.js';
 import { toDb } from './dsp.js';
 import { INSTRUMENTS } from './instruments.js';
 import { $, VERSION, clearLog, ear, make, saved } from './state.js';
+import { looks } from './view-tune.js';
 
 export function mountReport() {
   const draw = () => {
@@ -42,12 +43,12 @@ function build() {
   const { log } = saved, set = ear.settings || {}, out = [];
   const yes = v => (v === undefined ? 'unknown' : v ? 'ON' : 'off');
   out.push(`JoJo test report ${VERSION}`, navigator.userAgent.replace(/^Mozilla\/5\.0 /, ''), `Screen ${innerWidth}x${innerHeight}`);
-  out.push(ear.on || ear.settings ? `Mic ${ear.rate} Hz, echo cancel ${yes(set.echoCancellation)}, noise cut ${yes(set.noiseSuppression)}, auto gain ${yes(set.autoGainControl)}, room ${Math.round(toDb(ear.floor))} dB` : 'Mic not used since the page opened');
+  out.push(ear.on || ear.settings ? `Mic ${ear.rate} Hz, echo cancel ${yes(set.echoCancellation)}, noise cut ${yes(set.noiseSuppression)}, auto gain ${yes(set.autoGainControl)}, room ${Math.round(toDb(ear.rawFloor))} dB, ${Math.round(toDb(ear.floor))} in the strings’ range` : 'Mic not used since the page opened');
   const d = saved.delay;
   out.push(d ? `Delay ${Math.round(d.seconds * 1000)} ms, spread ${(d.spread * 1000).toFixed(1)}, from ${d.heard} ${d.from}, clicks taken for strums ${d.fooled ?? '?'}; browser says out ${Math.round((ear.ctx?.outputLatency || 0) * 1000)}` : 'Delay not measured');
   for (const on of Object.keys(INSTRUMENTS)) {
     const t = log.tuner.filter(x => x.on === on), c = log.chords.filter(x => x.on === on);
-    if (t.length) out.push('', `${on} tuner: ` + t.slice(-12).map(x => `${x.string} ${x.hz} (±${x.wobble})`).join(', '));
+    if (t.length) out.push('', `${on} tuner (${looks.clear} clear looks, ${looks.unclear} unclear)`, ...t.slice(-18).map(x => `  ${x.string} ${x.hz} Hz, ${x.cents > 0 ? '+' : ''}${x.cents} cents ±${x.wobble}, ${x.db} dB, fit ${x.score}${x.lock ? ', string chosen' : ''}`));
     if (c.length) {
       out.push('', `${on} chords`);
       for (const name of INSTRUMENTS[on].set) {

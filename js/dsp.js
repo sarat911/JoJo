@@ -62,117 +62,177 @@ export class FFT {
   }
 }
 
-// ---------- One note at a time (tuner, string check) ----------
-// McLeod pitch method: finds the repeat length of the wave, so it still works
-// when a phone mic drops the deepest part of the low strings.
+// ---------- Filter ----------
+// Keeps a band of sound and remembers where it was, so a stream can go through in pieces.
 
-export class PitchFinder {
-  constructor(sampleRate, size = 4096) {
-    this.fs = sampleRate;
-    this.size = size;
-    this.fft = new FFT(size * 2);
-    this.re = new Float64Array(size * 2);
-    this.im = new Float64Array(size * 2);
-    this.nsdf = new Float64Array(size >> 1);
-    this.clean = new Float64Array(size);
-    // Gentle low-pass at 1.3 kHz: hiss goes, the note and its first overtones stay.
-    const w = 2 * Math.PI * 1300 / sampleRate, a = Math.sin(w) / Math.SQRT2, c = Math.cos(w);
-    this.lp = [(1 - c) / 2, 1 - c, (1 - c) / 2, -2 * c, 1 - a].map(v => v / (1 + a));
+export class Band {
+  constructor(sampleRate, low, high) {
+    this.stages = [['high', low], ['high', low], ['low', high]].map(([kind, hz]) => {
+      const w = 2 * Math.PI * hz / sampleRate, a = Math.sin(w) / Math.SQRT2, c = Math.cos(w);
+      const k = kind === 'high' ? (1 + c) / 2 : (1 - c) / 2;
+      const b = kind === 'high' ? [k, -2 * k, k] : [k, 2 * k, k];
+      return { c: [...b, -2 * c, 1 - a].map(v => v / (1 + a)), x1: 0, x2: 0, y1: 0, y2: 0 };
+    });
   }
-  find(raw, lo = 62, hi = 1000) {
-    const { size: W, re, im, nsdf, fs, clean: x } = this;
-    const [b0, b1, b2, a1, a2] = this.lp;
-    let x1 = raw[0], x2 = raw[0], y1 = raw[0], y2 = raw[0];
-    for (let i = 0; i < W; i++) {
-      const y = b0 * raw[i] + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-      x2 = x1; x1 = raw[i]; y2 = y1; y1 = y; x[i] = y;
-    }
-    let mean = 0;
-    for (let i = 0; i < W; i++) mean += x[i];
-    mean /= W;
-    re.fill(0); im.fill(0);
-    let energy = 0;
-    for (let i = 0; i < W; i++) { const v = x[i] - mean; re[i] = v; energy += v * v; }
-    const level = Math.sqrt(energy / W);
-    if (level < 1e-5) return { hz: 0, clarity: 0, rms: level };
-    this.fft.run(re, im);
-    for (let i = 0; i < 2 * W; i++) { re[i] = re[i] * re[i] + im[i] * im[i]; im[i] = 0; }
-    this.fft.run(re, im);
-    const maxLag = Math.min(nsdf.length - 2, Math.ceil(fs / lo));
-    let m = 2 * energy;
-    for (let t = 0; t <= maxLag + 1; t++) {
-      if (t > 0) {
-        const a = x[t - 1] - mean, b = x[W - t] - mean;
-        m -= a * a + b * b;
+  run(input, out = new Float32Array(input.length)) {
+    out.set(input);
+    for (const s of this.stages) {
+      const [b0, b1, b2, a1, a2] = s.c;
+      let { x1, x2, y1, y2 } = s;
+      for (let i = 0; i < out.length; i++) {
+        const x = out[i], y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y; out[i] = y;
       }
-      nsdf[t] = m > 0 ? (2 * re[t] / (2 * W)) / m : 0;
+      s.x1 = x1; s.x2 = x2; s.y1 = y1; s.y2 = y2;
     }
-    // Highest point of each positive hump after the first dip.
-    const peaks = [];
-    let t = 1;
-    while (t < maxLag && nsdf[t] > 0) t++;
-    const minLag = Math.max(2, Math.floor(fs / hi));
-    let best = 0;
-    while (t < maxLag) {
-      while (t < maxLag && nsdf[t] <= 0) t++;
-      let top = t;
-      while (t < maxLag && nsdf[t] > 0) { if (nsdf[t] > nsdf[top]) top = t; t++; }
-      const a = nsdf[top - 1], b = nsdf[top], c = nsdf[top + 1];
-      // A hump cut off by the end of the search range has no real top, so skip it.
-      if (top >= minLag && top < maxLag && b > 0 && b >= a && b >= c) {
-        const d = a - 2 * b + c;
-        const shift = d ? 0.5 * (a - c) / d : 0;
-        const value = b - 0.25 * (a - c) * shift;
-        peaks.push([top + shift, value]);
-        if (value > best) best = value;
-      }
-    }
-    const pick = peaks.find(p => p[1] >= 0.94 * best);
-    if (!pick) return { hz: 0, clarity: 0, rms: level };
-    return { hz: fs / pick[0], clarity: Math.min(1, pick[1]), rms: level };
+    return out;
   }
 }
 
-// Turns raw pitch readings into a steady tuner needle.
-export class StringTuner {
-  constructor(strings) { this.setStrings(strings); }
+// ---------- One string at a time (tuner, string check) ----------
+// Looks for the family of overtones that one string makes. Each overtone stands far above
+// the noise around it, so this works for a quiet guitar in a noisy room, and for low strings
+// whose deepest part a phone mic drops.
+
+const TOP_HZ = 1500, BOTTOM_HZ = 70;
+
+export class StringEar {
+  constructor(sampleRate, strings) {
+    this.fs = sampleRate;
+    this.n = sampleRate > 60000 ? 32768 : 16384;
+    this.length = this.n / 2;                  // samples wanted per look, about 0.17 s
+    this.fft = new FFT(this.n);
+    this.re = new Float64Array(this.n);
+    this.im = new Float64Array(this.n);
+    this.window = Float64Array.from({ length: this.length }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / this.length));
+    this.scale = 4 / this.length;
+    this.lo = Math.floor(BOTTOM_HZ * this.n / sampleRate);
+    this.bins = Math.ceil(TOP_HZ * this.n / sampleRate) - this.lo + 1;
+    this.setStrings(strings);
+  }
   setStrings(strings) { this.strings = strings; this.lock = null; this.reset(); }
-  reset() { this.history = []; this.current = null; this.lastTime = -9; }
-  // strings: [{midi, ...}], reading: {hz, clarity}, time in seconds
-  update(reading, time) {
-    if (!reading.hz || reading.clarity < 0.86) {
-      if (time - this.lastTime > 0.4) this.history = [];
+  reset() { this.quiet = null; this.before = null; this.past = []; this.held = null; this.since = 99; this.lost = 0; }
+
+  spectrum(x) {
+    const { re, im, n, length, window: w, lo, bins, scale } = this;
+    re.fill(0); im.fill(0);
+    for (let i = 0; i < length; i++) re[i] = x[i] * w[i];
+    this.fft.run(re, im);
+    const p = new Float64Array(bins);
+    for (let b = 0; b < bins; b++) p[b] = (re[b + lo] ** 2 + im[b + lo] ** 2) * scale * scale;
+    return p;
+  }
+
+  // x: the newest `length` samples. Returns { index, off, hz, score, db } or null.
+  // off is in semitones from where that string should be.
+  hear(x) {
+    const p = this.spectrum(x), { bins } = this;
+    let total = 0;
+    for (const v of p) total += v;
+    // Steady sounds in the room: a floor that drops at once and rises slowly.
+    if (!this.quiet) this.quiet = Float64Array.from(p);
+    else for (let b = 0; b < bins; b++) this.quiet[b] = Math.min(this.quiet[b] * 1.03, p[b]);
+    // A fresh pluck: whatever was ringing just before it belongs to other strings.
+    const old = this.past[0];
+    this.since++;
+    if (old && total > old.total * 2 && this.since > 5) { this.before = old.p; this.since = 0; this.held = null; }
+    this.past.push({ p, total });
+    if (this.past.length > 5) this.past.shift();
+    const clean = new Float64Array(bins);
+    for (let b = 0; b < bins; b++) clean[b] = Math.max(0, p[b] - 3 * this.quiet[b] - (this.before ? 1.5 * this.before[b] : 0));
+    const peaks = this.peaks(p, clean), found = peaks.length ? this.explain(peaks) : null;
+    // One pluck is one string: as it fades it can start to look like another, so hold on to it.
+    if (found) { this.held = found.index; this.lost = 0; }
+    else if (++this.lost > 12) this.held = null;
+    return found;
+  }
+
+  peaks(p, clean) {
+    const { bins, lo, fs, n } = this, out = [], block = 40;
+    const noise = [];
+    for (let b = 0; b < bins; b += block) noise.push([...p.subarray(b, b + block)].sort((a, c) => a - c)[Math.floor(Math.min(block, bins - b) * 0.4)]);
+    for (let b = 3; b < bins - 3; b++) {
+      const v = clean[b];
+      if (!v || p[b] < p[b - 1] || p[b] <= p[b + 1] || p[b] < p[b - 3] || p[b] < p[b + 3]) continue;
+      const k = b / block - 0.5, i = Math.max(0, Math.min(noise.length - 2, Math.floor(k))), f = Math.max(0, Math.min(1, k - i));
+      const floor = noise[i] * (1 - f) + noise[i + 1] * f;
+      if (v < 14 * floor || v < 1e-11) continue;
+      const l = Math.log(p[b - 1] + 1e-30), m = Math.log(p[b] + 1e-30), r = Math.log(p[b + 1] + 1e-30), d = l - 2 * m + r;
+      out.push({ hz: (b + lo + (d ? 0.5 * (l - r) / d : 0)) * fs / n, amp: Math.sqrt(v), over: v / floor });
+    }
+    // A chance speck of noise can poke out once in a while; a string always has one clear overtone.
+    if (!out.some(q => q.over > 28)) return [];
+    out.sort((a, c) => c.amp - a.amp);
+    // Drop side lobes and specks far below the main sound.
+    return out.filter(q => q.amp > out[0].amp * 0.02).slice(0, 14);
+  }
+
+  explain(peaks) {
+    const all = peaks.reduce((s, q) => s + q.amp, 0), reach = this.lock === null ? 3.2 : 9;
+    let best = null;
+    for (const lead of peaks.slice(0, 7)) for (let k = 1; k <= 8; k++) {
+      const guess = lead.hz / k;
+      if (guess < 45) break;
+      const midi = hzToMidi(guess);
+      let index = -1, off = 99;
+      this.strings.forEach((s, i) => {
+        if (this.lock !== null && i !== this.lock) return;
+        if (Math.abs(midi - s.midi) < Math.abs(off)) { off = midi - s.midi; index = i; }
+      });
+      if (index < 0 || Math.abs(off) > reach) continue;
+      // How much of the sound do this note's overtones explain, and how many of them are there?
+      let held = 0, full = 0, there = 0, sum = 0, weight = 0;
+      for (let h = 1; h <= 10 && h * guess < TOP_HZ - 60; h++) {
+        const slack = h < 5 ? 0.012 : 0.018;
+        let hit = null;
+        for (const q of peaks) if (Math.abs(q.hz / (h * guess) - 1) < slack && (!hit || q.amp > hit.amp)) hit = q;
+        const b = h > 6 ? 0 : (h * guess < 140 ? 0.25 : 1) * 0.85 ** (h - 1);
+        full += b;
+        if (!hit) continue;
+        there += b;
+        held += hit.amp;
+        if (h <= 5) { const w = hit.amp / h ** 0.5; sum += w * hit.hz / h; weight += w; }
+      }
+      if (!weight) continue;
+      const score = held / all * (there / full) ** 0.7 * (1 - 0.02 * Math.min(4, Math.abs(off))) * (index === this.held && this.since > 4 ? 1.6 : 1);
+      if (!best || score > best.score) {
+        const hz = sum / weight;
+        best = { index, hz, off: hzToMidi(hz) - this.strings[index].midi, score, db: 20 * Math.log10(all) };
+      }
+    }
+    return best && best.score > 0.5 ? best : null;
+  }
+}
+
+// Turns single looks into a steady needle.
+export class Needle {
+  constructor() { this.reset(); }
+  reset() { this.history = []; this.index = null; this.last = -9; }
+  // heard: from StringEar.hear, time in seconds
+  update(heard, time) {
+    if (!heard) {
+      if (time - this.last > 0.4) this.history = [];
       return null;
     }
-    const midi = hzToMidi(reading.hz);
-    let index = this.lock, off;
-    if (index == null) {
-      let best = 1e9;
-      this.strings.forEach((s, i) => {
-        const d = Math.abs(midi - s.midi);
-        if (d < best) { best = d; index = i; }
-      });
-      off = midi - this.strings[index].midi;
-      if (best > 3.2) return null;
-    } else {
-      off = midi - this.strings[index].midi;
-      // Same note, wrong octave: a strong overtone, not a wildly loose string.
-      if (Math.abs(Math.abs(off) - 12) < 1) off -= Math.sign(off) * 12;
-      if (Math.abs(off) > 9) return null;
+    // One odd look doesn't change the string; two in a row do.
+    if (heard.index !== this.index) {
+      if (this.next !== heard.index) { this.next = heard.index; if (this.history.length) return null; }
+      this.history = [];
+      this.index = heard.index;
     }
-    if (index !== this.current || time - this.lastTime > 0.6) this.history = [];
-    this.current = index;
-    this.lastTime = time;
-    this.history.push(off * 100);
+    this.next = null;
+    if (time - this.last > 0.6) this.history = [];
+    this.last = time;
+    this.history.push(heard.off * 100);
     if (this.history.length > 7) this.history.shift();
     if (this.history.length < 3) return null;
-    return { index, cents: median(this.history), hz: reading.hz };
+    return { index: this.index, cents: median(this.history), hz: heard.hz, db: heard.db, score: heard.score };
   }
 }
 
 // ---------- Strums ----------
-// Watches for a sudden rise between 90 Hz and 2.6 kHz. The page's own click
-// sits above that band, so it is not mistaken for a strum.
+// Watches for a sudden rise between 90 Hz and 2.6 kHz, measured at each pitch against the
+// room's own noise there. The page's click sits above that band, so it is not taken for a strum.
 
 export class OnsetFinder {
   constructor(sampleRate) {
@@ -185,26 +245,25 @@ export class OnsetFinder {
     for (let i = 0; i < this.win; i++) sum += this.window[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / this.win);
     for (let i = 0; i < this.win; i++) this.window[i] *= 2 / sum;
     this.loBin = Math.max(1, Math.round(90 * this.win / sampleRate));
-    this.hiBin = Math.round(2600 * this.win / sampleRate);
+    this.bins = Math.round(2600 * this.win / sampleRate) - this.loBin + 1;
     this.re = new Float64Array(this.win);
     this.im = new Float64Array(this.win);
-    this.floor = 1e-4;
+    this.smooth = new Float64Array(this.bins);
+    this.noise = new Float64Array(this.bins);
+    this.seen = 0;
     this.least = 0;                            // quieter than this is never a strum
+    this.loud = 0;                             // the loudest strum lately
     this.reset();
   }
   reset() {
     this.buf = new Float32Array(this.win);
     this.filled = 0;
-    this.next = null;
     this.frames = [];
     this.flux = [];
     this.lastOnset = -1e9;
   }
-  // Quietest level the room allows; set from a moment of silence.
-  setFloor(level) { this.floor = Math.max(3e-5, level); }
   push(samples, firstIndex) {
     const found = [];
-    if (this.next === null) this.next = firstIndex;
     let at = 0;
     while (at < samples.length) {
       const take = Math.min(this.hop - (this.filled % this.hop), samples.length - at);
@@ -212,7 +271,7 @@ export class OnsetFinder {
       this.buf.set(samples.subarray(at, at + take), this.win - take);
       this.filled += take;
       at += take;
-      if (this.filled % this.hop === 0) {
+      if (this.filled % this.hop === 0 && this.filled >= this.win) {
         const hit = this.frame(firstIndex + at);
         if (hit) found.push(hit);
       }
@@ -220,18 +279,19 @@ export class OnsetFinder {
     return found;
   }
   frame(endIndex) {
-    const { win, re, im, window: w, loBin, hiBin } = this;
+    const { win, re, im, window: w, loBin, bins, smooth, noise } = this;
     for (let i = 0; i < win; i++) { re[i] = this.buf[i] * w[i]; im[i] = 0; }
     this.fft.run(re, im);
-    const bins = hiBin - loBin + 1;
     const log = new Float32Array(bins);
     let energy = 0;
-    const gate = this.floor * 0.5;
+    this.seen++;
     for (let b = 0; b < bins; b++) {
-      const k = b + loBin;
-      const mag = Math.hypot(re[k], im[k]);
+      const mag = Math.hypot(re[b + loBin], im[b + loBin]);
       energy += mag * mag;
-      log[b] = Math.log2(1 + mag / gate);
+      // The room at this pitch: drops as soon as it is quiet, rises about 1 dB a second.
+      smooth[b] = this.seen === 1 ? mag : smooth[b] * 0.9 + mag * 0.1;
+      noise[b] = this.seen < 12 ? smooth[b] : Math.min(noise[b] * 1.0006, smooth[b]);
+      log[b] = Math.log2(1 + mag / Math.max(2 * noise[b], 2e-5));
     }
     this.frames.push(log);
     if (this.frames.length > 3) this.frames.shift();
@@ -239,28 +299,29 @@ export class OnsetFinder {
     if (this.frames.length === 3) {
       const old = this.frames[0];
       for (let b = 0; b < bins; b++) {
-        const ref = Math.max(old[b], b ? old[b - 1] : 0, b < bins - 1 ? old[b + 1] : 0);
-        const d = log[b] - ref;
+        const d = log[b] - Math.max(old[b], b ? old[b - 1] : 0, b < bins - 1 ? old[b + 1] : 0);
         if (d > 0) flux += d;
       }
       flux /= bins;
     }
     this.flux.push({ flux, level: Math.sqrt(energy), index: endIndex - win / 2 });
     if (this.flux.length > 60) this.flux.shift();
+    this.loud *= 0.9998;
     // Decide about the frame three steps back, once we can see it was a peak.
     const n = this.flux.length;
     if (n < 12) return null;
     const c = this.flux[n - 4];
     for (let i = n - 7; i < n; i++) if (i !== n - 4 && this.flux[i].flux > c.flux) return null;
     const past = this.flux.slice(Math.max(0, n - 44), n - 7).map(f => f.flux);
-    if (c.flux < 0.15 + 1.5 * median(past)) return null;
-    // It also has to get louder, by 3 dB or more, and stand clear of the room.
+    if (c.flux < 0.17 + median(past)) return null;
+    // It also has to get louder, by 3 dB or more, and not be a mere tap beside real strums.
     let before = Infinity, after = 0;
     for (let i = Math.max(0, n - 18); i < n - 4; i++) before = Math.min(before, this.flux[i].level);
     for (let i = n - 4; i < n; i++) after = Math.max(after, this.flux[i].level);
-    if (after < before * 1.41 || after < this.floor * 4 || after < this.least) return null;
+    if (after < before * 1.41 || after < this.least || after < this.loud * 0.05) return null;
     if (c.index - this.lastOnset < 0.11 * this.fs) return null;
     this.lastOnset = c.index;
+    this.loud = Math.max(this.loud, after);
     return { index: c.index, strength: c.flux, level: after };
   }
 }

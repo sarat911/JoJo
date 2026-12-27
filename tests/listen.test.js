@@ -1,7 +1,7 @@
 // Made-up string sounds, so the tests need no recordings. Run with: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ChordEar, OnsetFinder, PitchFinder, StringTuner, midiToHz } from '../js/dsp.js';
+import { ChordEar, Needle, OnsetFinder, StringEar, midiToHz } from '../js/dsp.js';
 import { INSTRUMENTS, chordNotes } from '../js/instruments.js';
 import { Run, hearChord } from '../js/judge.js';
 import { SONGS, barsOf } from '../js/songs.js';
@@ -10,11 +10,12 @@ const FS = 48000;
 let seed = 1;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-function pluck(out, midi, at, gain = 0.2) {
+function pluck(out, midi, at, gain = 0.2, odd = 1, stop = Infinity) {
   const f = midiToHz(midi), from = Math.round(at * FS);
   for (let h = 1; h <= 12; h++) {
-    const amp = gain * Math.abs(Math.sin(Math.PI * h * 0.18)) / h ** 0.8, fall = 1.4 / h ** 0.6, turn = rand() * 6.28;
-    for (let i = 0; from + i < out.length && i < 2 * FS; i++) out[from + i] += amp * Math.exp(-i / FS / fall) * Math.min(1, i / 60) * Math.sin(2 * Math.PI * f * h * i / FS + turn);
+    const amp = (h % 2 ? odd : 1) * gain * Math.abs(Math.sin(Math.PI * h * 0.18)) / h ** 0.8, fall = 1.4 / h ** 0.6, turn = rand() * 6.28;
+    const end = Math.min(out.length - from, 2 * FS, (stop - at) * FS);
+    for (let i = 0; i < end; i++) out[from + i] += Math.min(1, (end - i) / 900) * amp * Math.exp(-i / FS / fall) * Math.min(1, i / 60) * Math.sin(2 * Math.PI * f * h * i / FS + turn);
   }
 }
 function sound(seconds, draw) {
@@ -23,22 +24,36 @@ function sound(seconds, draw) {
   for (let i = 0; i < x.length; i++) x[i] += (rand() - 0.5) * 0.002;
   return x;
 }
-const strum = (x, notes, at) => notes.filter(m => m !== null).forEach((m, i) => pluck(x, m, at + i * 0.01, 0.12 + rand() * 0.08));
+// A new strum stops the strings that were ringing.
+const strum = (x, notes, at, stop) => notes.filter(m => m !== null).forEach((m, i) => pluck(x, m, at + i * 0.01, 0.12 + rand() * 0.08, 1, stop));
 
 for (const name of Object.keys(INSTRUMENTS)) {
   const { strings, set, range } = INSTRUMENTS[name];
 
+  const tune = (x, listener = new StringEar(FS, strings), needle = new Needle()) => {
+    let got = null;
+    for (let end = listener.length; end <= x.length; end += 2048) got = needle.update(listener.hear(x.subarray(end - listener.length, end)), end / FS) || got;
+    return got;
+  };
+
   test(`${name}: tuner reads every string to within 3 cents`, () => {
-    const finder = new PitchFinder(FS);
     strings.forEach((s, i) => {
       for (const off of [-0.3, 0, 0.2]) {
-        const x = sound(1, y => pluck(y, s.midi + off, 0)), tuner = new StringTuner(strings);
-        let got;
-        for (let at = 4800; at < 24000; at += 2400) got = tuner.update(finder.find(x.subarray(at, at + 4096)), at / FS) || got;
-        assert.equal(got.index, i);
+        const got = tune(sound(1.2, y => pluck(y, s.midi + off, 0.3)));
+        assert.equal(got?.index, i, `string ${s.number}`);
         assert.ok(Math.abs(got.cents - off * 100) < 3, `string ${s.number}: ${got.cents} for ${off * 100}`);
       }
     });
+  });
+
+  test(`${name}: a string that sounds mostly like its octave is still itself`, () => {
+    strings.forEach((s, i) => assert.equal(tune(sound(1.2, y => pluck(y, s.midi, 0.3, 0.2, 0.12)))?.index, i, `string ${s.number}`));
+  });
+
+  test(`${name}: the tuner follows new plucks while old ones ring, and stays quiet in silence`, () => {
+    assert.equal(tune(sound(2, () => {})), null);
+    const x = sound(0.3 + strings.length, y => strings.forEach((s, i) => pluck(y, s.midi, 0.3 + i)));
+    for (let i = 0; i < strings.length; i++) assert.equal(tune(x.subarray(0, Math.round((1.2 + i) * FS)), new StringEar(FS, strings), new Needle())?.index, i, `string ${strings[i].number}`);
   });
 
   test(`${name}: each chord is told apart from the others and from open strings`, () => {
@@ -55,11 +70,10 @@ for (const name of Object.keys(INSTRUMENTS)) {
   test(`${name}: finds strums on time and ignores the click`, () => {
     const times = [0.6, 1.2, 1.83, 2.4, 2.97, 3.6];
     const x = sound(4.4, y => {
-      times.forEach((t, i) => strum(y, chordNotes(name, set[i % 4]), t));
+      times.forEach((t, i) => strum(y, chordNotes(name, set[i % 4]), t, times[i + 1]));
       for (let b = 0; b < 14; b++) for (let i = 0; i < 672; i++) y[Math.round((0.3 + b * 0.3) * FS) + i] += 0.2 * Math.sin(2 * Math.PI * 4200 * i / FS) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / 672));
     });
     const finder = new OnsetFinder(FS), hits = [];
-    finder.setFloor(0.001);
     for (let i = 0; i < x.length; i += 512) hits.push(...finder.push(x.subarray(i, Math.min(x.length, i + 512)), i));
     assert.equal(hits.length, times.length);
     // A strum takes 30 to 50 ms to cross the strings, so allow for where in it the peak falls.

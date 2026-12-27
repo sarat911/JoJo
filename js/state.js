@@ -13,6 +13,7 @@ function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
 export const saved = { instrument: 'guitar', delay: null, strumBpm: 70, playBpm: 70, every: 3, log: blank(), ...load() };
+saved.log.tuner = saved.log.tuner.filter(x => 'cents' in x);   // drop entries from the first tuner
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private mode: nothing is kept, all else works */ }
 }
