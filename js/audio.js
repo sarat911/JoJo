@@ -14,6 +14,7 @@ export class Ear {
     this.level = 0;
     this.floor = 0;
     this.deafUntil = 0;
+    this.clipped = -9;                         // when the mic was last overloaded
     this.on = false;
   }
 
@@ -73,7 +74,12 @@ export class Ear {
   take({ frame, samples }) {
     if (!this.on) return;
     if (!this.first) this.first = frame;
-    for (let i = 0; i < samples.length; i++) this.ring[(frame + i) % this.size] = samples[i];
+    let over = 0;
+    for (let i = 0; i < samples.length; i++) {
+      this.ring[(frame + i) % this.size] = samples[i];
+      if (Math.abs(samples[i]) > 0.985) over++;
+    }
+    if (over > 2) this.clipped = frame / this.rate;
     this.end = frame + samples.length;
     this.scratch = this.band.run(samples, this.scratch);
     const level = rms(this.scratch);

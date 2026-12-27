@@ -51,12 +51,9 @@ function build() {
     const lost = log.unclear.filter(x => x.on === on), sign = v => (v > 0 ? '+' : '') + v;
     if (t.length || lost.length) {
       out.push('', `${on} tuner (${looks.clear} clear looks, ${looks.unclear} unclear)`);
-      for (const { note: n, number } of INSTRUMENTS[on].strings) {
-        const mine = t.filter(x => x.string === n + number);
-        out.push(`${n}${number}: ${mine.length ? `${mine.length} pluck${mine.length > 1 ? 's' : ''}` : 'not heard'}`);
-        out.push(...mine.slice(-3).map(x => `  ${sign(x.cents)} cents (${x.hz} Hz) ±${x.wobble}, first ${sign(x.first)}, slide ${x.slide}, ${x.top} to ${x.db} dB in ${x.seconds} s, fit ${x.score}${x.lock ? ', string chosen' : ''}`));
-      }
-      if (lost.length) out.push('unclear sounds', ...lost.map(x => `  ${x.db} dB${x.lock ? ` for ${x.lock}` : ''}: ${x.peaks}`));
+      out.push('plucks: ' + INSTRUMENTS[on].strings.map(({ note: n, number }) => `${n}${number} ${t.filter(x => x.string === n + number).length}`).join(', '));
+      out.push(...t.slice(-45).map(x => `${x.when} ${x.string}${x.lock ? ' chosen' : ''} ${sign(x.cents)} ±${x.wobble}, heard ${sign(x.first)} to ${sign(x.now)}, ${x.top} to ${x.db} dB, ${x.seconds} s, fit ${x.score}${x.clipped ? ', TOO LOUD' : ''} | ${x.parts}`));
+      if (lost.length) out.push('unclear', ...lost.map(x => `${x.when} ${x.db} dB${x.lock ? ` for ${x.lock}` : ''} | ${x.parts}`));
     }
     if (c.length) {
       out.push('', `${on} chords`);

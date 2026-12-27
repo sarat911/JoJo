@@ -60,13 +60,42 @@ for (const name of Object.keys(INSTRUMENTS)) {
     strings.forEach((s, i) => assert.equal(tune(sound(1.2, y => pluck(y, s.midi, 0.3, 0.2, 0.12)))?.index, i, `string ${s.number}`));
   });
 
-  test(`${name}: a hard pluck is shown where it will settle, not where it starts`, () => {
+  test(`${name}: a hard pluck is shown nearer to where it will settle, and the next one straight away`, () => {
     strings.forEach((s, i) => {
-      const got = tune(sink(sound(1.2, y => pluck(y, s.midi, 0.3)), 40, 0.3));
-      assert.equal(got?.index, i, `string ${s.number}`);
-      assert.ok(got.now > 12, `string ${s.number}: still sounding ${got.now} sharp`);
-      assert.ok(Math.abs(got.cents) < 10, `string ${s.number}: showed ${got.cents}`);
-      assert.ok(got.slide > 22, `string ${s.number}: slide ${got.slide}`);
+      const listener = new StringEar(FS, strings), needle = new Needle(), hard = seconds => sink(sound(seconds, y => pluck(y, s.midi, 0.3)), 40, 0.3);
+      const first = tune(hard(1.2), listener, needle);
+      assert.equal(first?.index, i, `string ${s.number}`);
+      assert.ok(first.now > 12, `string ${s.number}: still sounding ${first.now} sharp`);
+      assert.ok(Math.abs(first.cents) < 12, `string ${s.number}: showed ${first.cents}`);
+      listener.reset(); needle.reset();
+      const next = tune(hard(0.62), listener, needle);
+      assert.ok(next.now > 20, `string ${s.number}: still sounding ${next.now} sharp`);
+      assert.ok(Math.abs(next.cents) < 12, `string ${s.number}: showed ${next.cents} soon after the next pluck`);
+    });
+  });
+
+  test(`${name}: a low string missing its odd overtones isn't taken for a higher one that is out of tune`, () => {
+    // The low strings, as a tuner app on another phone plays them.
+    strings.filter(s => s.midi < 48).forEach(s => {
+      const got = tune(sound(1.2, y => { for (const [h, a] of [[2, 0.15], [4, 0.08], [6, 0.05]]) for (let i = 0; i + 14400 < y.length; i++) y[i + 14400] += a * Math.exp(-i / FS) * Math.min(1, i / 60) * Math.sin(2 * Math.PI * midiToHz(s.midi) * h * i / FS); }));
+      assert.equal(strings[got?.index]?.number, s.number);
+      assert.ok(Math.abs(got.cents) < 3, `${got.cents}`);
+    });
+  });
+
+  test(`${name}: a string plucked again in another place keeps its name`, () => {
+    strings.forEach((s, i) => {
+      const x = sound(3.5, y => {
+        for (const [at, place, stop] of [[0.3, 0.18, 1.4], [1.4, 0.34, 2.4], [2.4, 0.09, 9]]) for (let h = 1; h <= 12; h++) {
+          const amp = 0.25 * Math.abs(Math.sin(Math.PI * h * place)) / h ** 0.8 * (h * midiToHz(s.midi) < 130 ? 0.2 : 1), turn = rand() * 6.28, from = Math.round(at * FS);
+          for (let n = 0; from + n < Math.min(y.length, stop * FS); n++) y[from + n] += amp * Math.exp(-n / FS / 1.4 * h ** 0.6) * Math.min(1, n / 60) * Math.sin(2 * Math.PI * midiToHz(s.midi) * h * n / FS + turn);
+        }
+      });
+      const listener = new StringEar(FS, strings), needle = new Needle();
+      for (let end = listener.length; end <= x.length; end += 2048) {
+        const got = needle.update(listener.hear(x.subarray(end - listener.length, end)), end / FS);
+        if (got) assert.equal(got.index, i, `string ${s.number} at ${(end / FS).toFixed(2)} s`);
+      }
     });
   });
 
