@@ -4,7 +4,7 @@ import { toWav } from './audio.js';
 import { toDb } from './dsp.js';
 import { INSTRUMENTS } from './instruments.js';
 import { $, VERSION, clearLog, ear, make, saved } from './state.js';
-import { looks } from './view-tune.js';
+import { looks, standing } from './view-tune.js';
 
 export function mountReport() {
   const draw = () => {
@@ -51,9 +51,9 @@ function build() {
     const lost = log.unclear.filter(x => x.on === on), sign = v => (v > 0 ? '+' : '') + v;
     if (t.length || lost.length) {
       out.push('', `${on} tuner (${looks.clear} clear looks, ${looks.unclear} unclear)`);
-      out.push('plucks: ' + INSTRUMENTS[on].strings.map(({ note: n, number }) => `${n}${number} ${t.filter(x => x.string === n + number).length}`).join(', '));
-      out.push(...t.slice(-45).map(x => `${x.when} ${x.string}${x.lock ? ' chosen' : ''} ${sign(x.cents)} ±${x.wobble}, heard ${sign(x.first)} to ${sign(x.now)}, ${x.top} to ${x.db} dB, ${x.seconds} s, fit ${x.score}${x.clipped ? ', TOO LOUD' : ''} | ${x.parts}`));
-      if (lost.length) out.push('unclear', ...lost.map(x => `${x.when} ${x.db} dB${x.lock ? ` for ${x.lock}` : ''} | ${x.parts}`));
+      if (on === saved.instrument) out.push('strings now: ' + standing());
+      out.push(...t.slice(-45).map(x => `${x.when} ${x.string}${x.tapped ? ' tapped' : ''} ${sign(x.first)} to ${sign(x.cents)}, ${x.top} to ${x.db} dB, ${x.seconds} s, said ${x.said || 'nothing'}${x.clipped ? ', TOO LOUD' : ''} | ${x.parts}`));
+      if (lost.length) out.push('unclear', ...lost.map(x => `${x.when} ${x.db} dB | ${x.parts}`));
     }
     if (c.length) {
       out.push('', `${on} chords`);

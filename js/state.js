@@ -14,9 +14,10 @@ function load() {
 }
 export const saved = { instrument: 'guitar', delay: null, strumBpm: 70, playBpm: 70, every: 3, log: blank(), ...load() };
 saved.log = { ...blank(), ...saved.log };
-for (const k of ['tuner', 'unclear']) saved.log[k] = saved.log[k].filter(x => 'parts' in x);   // drop entries from earlier tuners
+saved.log.tuner = saved.log.tuner.filter(x => 'said' in x);   // drop entries from earlier tuners
+saved.log.unclear = saved.log.unclear.filter(x => 'parts' in x);
 export function save() {
-  try { localStorage.setItem(KEY, JSON.stringify(saved, (k, v) => (k === 'shown' ? undefined : v))); } catch { /* private mode: nothing is kept, all else works */ }
+  try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private mode: nothing is kept, all else works */ }
 }
 export function note(kind, entry, keep = 60) {
   saved.log[kind].push(entry);

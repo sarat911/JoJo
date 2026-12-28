@@ -96,6 +96,11 @@ export class Band {
 
 const TOP_HZ = 1500, BOTTOM_HZ = 70;
 
+// A bell curve: 1 at the middle, less the further out.
+export const likely = (off, width) => Math.exp(-0.5 * (off / width) ** 2);
+
+const common = (a, b) => (b ? common(b, a % b) : a);   // greatest common divisor
+
 export class StringEar {
   constructor(sampleRate, strings) {
     this.fs = sampleRate;
@@ -110,7 +115,9 @@ export class StringEar {
     this.bins = Math.ceil(TOP_HZ * this.n / sampleRate) - this.lo + 1;
     this.setStrings(strings);
   }
-  setStrings(strings) { this.strings = strings; this.lock = null; this.reset(); }
+  setStrings(strings) { this.strings = strings; this.reset(); }
+  // How likely is it that string i was plucked and is this many semitones out? The tuner knows better.
+  odds(i, off) { return Math.abs(off) > 3.2 ? 0 : likely(off, 2.2); }
   reset() { this.quiet = null; this.before = null; this.past = []; this.held = null; this.earlier = null; this.since = 99; this.lost = 0; }
 
   spectrum(x) {
@@ -176,20 +183,17 @@ export class StringEar {
 
   explain(peaks) {
     // One very loud overtone shouldn't outvote all the others.
-    const size = q => q.amp ** 0.6, all = peaks.reduce((s, q) => s + size(q), 0), free = this.lock === null;
+    const size = q => q.amp ** 0.6, all = peaks.reduce((s, q) => s + size(q), 0);
     let best = null;
     for (const lead of peaks.slice(0, 7)) for (let k = 1; k <= 8 && lead.amp; k++) {
       const guess = lead.hz / k;
       if (guess < 45) break;
       const midi = hzToMidi(guess);
-      let index = -1, off = 99;
-      this.strings.forEach((s, i) => {
-        if (!free && i !== this.lock) return;
-        if (Math.abs(midi - s.midi) < Math.abs(off)) { off = midi - s.midi; index = i; }
-      });
-      if (index < 0 || Math.abs(off) > (free ? 3.2 : 9)) continue;
+      let index = -1, odds = 0;
+      this.strings.forEach((s, i) => { const o = this.odds(i, midi - s.midi); if (o > odds) { odds = o; index = i; } });
+      if (index < 0) continue;
       // How much of the sound do this note's overtones explain, and how many of them are there?
-      let held = 0, full = 0, there = 0, sum = 0, weight = 0;
+      let held = 0, full = 0, there = 0, sum = 0, weight = 0, step = 0;
       // As a string we already know fades, its overtones drop into the noise one by one. Only miss
       // those that should still be clear of it, taking each to be 6 dB weaker than the one before.
       const known = index === this.held && this.since > 4;
@@ -203,76 +207,20 @@ export class StringEar {
         if (!hit) continue;
         there += b;
         held += size(hit);
+        step = common(step, h);
         if (h <= 5) { const w = hit.amp / h ** 0.5; sum += w * hit.hz / h; weight += w; }
       }
       if (!weight) continue;
       const score = held / all * (there / full) ** 0.7 * (known ? 1.6 : 1);
-      // Two answers an octave or so apart can fit equally well. A string is seldom far out of tune.
-      const rank = score * Math.exp(-0.5 * (off / (free ? 2.2 : 4)) ** 2);
-      if (!best || rank > best.rank) {
+      // Two answers an octave or so apart can fit equally well. Take the likelier one. If only every
+      // second or third overtone is there, it is almost surely a higher note.
+      const rank = score * odds * (step > 1 && !known ? 0.25 : 1);
+      if (score > 0.5 && (!best || rank > best.rank)) {
         const hz = sum / weight;
         best = { index, hz, off: hzToMidi(hz) - this.strings[index].midi, score, rank };
       }
     }
-    return best && best.score > 0.5 ? { ...best, db: 20 * Math.log10(peaks.reduce((s, q) => s + q.amp, 0)) } : null;
-  }
-}
-
-// Turns single looks into a steady needle.
-// A string plucked hard is stretched, so it starts sharp and sinks as it fades, by 40 cents or
-// more on a slack string. Pitch and loudness fall together, so a line through the two shows where
-// the string will settle, and the needle can go there at once instead of sliding down with it.
-// How much a string sinks is its own habit, so what one pluck shows helps to read the next.
-const LEARN = 0.7;   // seconds after the pluck; later changes are more likely the peg being turned
-export class Needle {
-  constructor() { this.forget(); }
-  forget() { this.habit = {}; this.reset(); }
-  reset() { this.points = []; this.shown = []; this.index = this.next = null; this.last = -9; }
-  // heard: from StringEar.hear, time in seconds
-  update(heard, time) {
-    if (!heard) return null;
-    // One odd look doesn't change the string; two in a row do.
-    if (heard.index !== this.index) {
-      if (this.next !== heard.index) { this.next = heard.index; if (this.points.length) return null; }
-      this.points = [];
-      this.index = heard.index;
-    }
-    this.next = null;
-    if (time - this.last > 0.6 || heard.since < 4) this.points = [];
-    this.last = time;
-    if (!this.points.length) { this.shown = []; this.began = time; this.top = this.slide = 0; this.learnt = false; }
-    const amp = 10 ** (heard.db / 20);
-    this.top = Math.max(this.top, amp);
-    this.points.push({ cents: heard.off * 100, amp });
-    if (this.points.length < 3) return null;
-    if (time - this.began < LEARN) this.learn();
-    else { this.keep(); if (this.points.length > 30) this.points.shift(); }
-    // From what is heard now, take off what it still has to sink.
-    const lately = this.points.slice(-5), now = median(lately.map(q => q.cents)), left = median(lately.map(q => q.amp)) / this.top;
-    this.shown.push(now - this.slide * Math.max(0, left - 0.15));
-    if (this.shown.length > 5) this.shown.shift();
-    return { index: this.index, cents: median(this.shown), now, slide: this.slide, began: this.began, db: heard.db, score: heard.score };
-  }
-  // The slope: how many cents the string sinks between its loudest and silence.
-  learn() {
-    const { top } = this, p = this.points.slice(this.points.findIndex(q => q.amp === top)), n = p.length;
-    let mx = 0, my = 0;
-    for (const q of p) { mx += q.amp / top / n; my += q.cents / n; }
-    let xx = 0, xy = 0;
-    for (const q of p) { const dx = q.amp / top - mx; xx += dx * dx; xy += dx * (q.cents - my); }
-    this.fit = { slope: xx ? xy / xx : 0, spread: xx };
-    // Until the loudness has moved enough to say, go by the plucks before this one.
-    const usual = Math.min(90, (this.habit[this.index] || 0) * top);
-    this.slide = Math.max(0, Math.min(90, (xy + 0.15 * usual) / (xx + 0.15)));
-  }
-  // Once per pluck: carry half of what it showed over to the next. The louder, the more it sinks.
-  keep() {
-    if (this.learnt || !this.fit) return;
-    this.learnt = true;
-    const { slope, spread } = this.fit, trust = spread < 0.03 ? 0 : Math.min(1, spread / 0.3);
-    const seen = Math.max(0, Math.min(90, slope)) / this.top, was = this.habit[this.index];
-    if (was === undefined) this.habit[this.index] = seen * trust;
-    else this.habit[this.index] += (seen - was) * 0.5 * trust;
+    return best && { ...best, db: 20 * Math.log10(peaks.reduce((s, q) => s + q.amp, 0)) };
   }
 }
 
