@@ -2,7 +2,7 @@
 
 import { toDb } from './dsp.js';
 import { INSTRUMENTS } from './instruments.js';
-import { $, ear, make, note, noted, saved, state, tint } from './state.js';
+import { $, clock, ear, make, note, noted, saved, state, tint } from './state.js';
 import { Tuner } from './tuner.js';
 
 const HELP = 'JoJo asks for one string at a time. To go to another one, tap its letter.';
@@ -10,7 +10,6 @@ let tuner, panes = [], entry = null, current = null, lastRead = 0, lastNoted = 0
 export const looks = { clear: 0, unclear: 0 };
 
 const strings = () => INSTRUMENTS[saved.instrument].strings;
-const clock = () => new Date().toTimeString().slice(0, 8);
 const nameOf = s => s.note + s.number;
 // For the report: the strongest parts of the sound, as Hz:dB. In brackets, what was ringing already.
 const parts = () => tuner.ear.seen.slice(0, 7).map(q => (q.amp ? `${Math.round(q.hz)}:${Math.round(toDb(q.amp))}` : `(${Math.round(q.hz)}:${Math.round(toDb(q.rang))})`)).join(' ');

@@ -58,10 +58,12 @@ function build() {
     if (c.length) {
       out.push('', `${on} chords`);
       for (const name of INSTRUMENTS[on].set) {
-        const mine = c.filter(x => x.want === name);
-        if (mine.length) out.push(`${name}: ${['right', 'nearly', 'wrong'].map(g => `${mine.filter(x => x.got === g).length} ${g}`).join(', ')}`);
+        const mine = c.filter(x => x.want === name), all = log.tally[`${on} ${name}`] || {};
+        if (!mine.length) continue;
+        out.push(`${name}: ${Object.entries(all).map(([got, n]) => `${n} ${got}`).join(', ')}`);
+        // What the sound was made of, for the strums that weren't right and the newest two.
+        out.push(...mine.map((x, i) => `  ${x.when} ${x.got}${x.sounded ? '=' + x.sounded : ''} ${x.slips} ${x.score} vs ${x.rival} [${x.heard}] ${x.db}dB${x.got !== 'right' || i >= mine.length - 2 ? ' | ' + x.parts : ''}`));
       }
-      out.push(...c.slice(-24).map(x => `  ${x.want} ${x.got}${x.sounded ? '=' + x.sounded : ''} ${x.score} vs ${x.rival} [${x.heard}] ${x.db}dB`));
     }
   }
   if (log.strum.length) out.push('', 'strum', ...log.strum.map(x => `  ${x.on} ${x.bpm}bpm heard ${x.heard}/16 good ${x.good} mid ${x.mid} spread ${x.spread} delay ${x.delay}${x.measured ? '' : ' guessed'}`));

@@ -8,7 +8,7 @@ export const ear = new Ear();
 export const state = { view: 'tune' };
 
 const KEY = 'jojo.v1';
-const blank = () => ({ tuner: [], unclear: [], chords: [], strum: [], runs: [] });
+const blank = () => ({ tuner: [], unclear: [], chords: [], tally: {}, strum: [], runs: [] });
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
@@ -16,14 +16,18 @@ export const saved = { instrument: 'guitar', delay: null, strumBpm: 70, playBpm:
 saved.log = { ...blank(), ...saved.log };
 saved.log.tuner = saved.log.tuner.filter(x => 'said' in x);   // drop entries from earlier tuners
 saved.log.unclear = saved.log.unclear.filter(x => 'parts' in x);
+saved.log.chords = saved.log.chords.filter(x => 'parts' in x);
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private mode: nothing is kept, all else works */ }
 }
-export function note(kind, entry, keep = 60) {
-  saved.log[kind].push(entry);
-  if (saved.log[kind].length > keep) saved.log[kind].shift();
+// Keeps the newest entries: `keep` in all, or of each sort when `sort` tells them apart.
+export function note(kind, entry, keep = 60, sort = () => '') {
+  const log = saved.log[kind], same = log.filter(e => sort(e) === sort(entry));
+  if (same.length >= keep) log.splice(log.indexOf(same[0]), 1);
+  log.push(entry);
   noted();
 }
+export const clock = () => new Date().toTimeString().slice(0, 8);
 // Call after changing an entry that is already in the log.
 export function noted() {
   save();

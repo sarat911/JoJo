@@ -1,8 +1,8 @@
 import { NOTE_NAMES, StringEar, median, noteName, toDb, triad } from './dsp.js';
 import { chordSvg } from './diagram.js';
 import { INSTRUMENTS, chordNotes } from './instruments.js';
-import { hearChord } from './judge.js';
-import { $, ear, make, note, saved, state, tint } from './state.js';
+import { hearChord, inShort } from './judge.js';
+import { $, clock, ear, make, note, saved, state, tint } from './state.js';
 import { StrumWatch } from './strums.js';
 
 const FINGERS = ['', 'index', 'middle', 'ring', 'little'];
@@ -69,10 +69,11 @@ function notes(list) {
 function strum(hit) {
   if (state.view !== 'chord') return;
   if (each) return pluckCheck(hit);
+  if (!hit.sure) return;
   const asked = chord;
   watch.hear(hit, 0.25, heard => {
     if (asked !== chord || each) return;
-    const j = hearChord(heard.chroma, saved.instrument, chord);
+    const j = hearChord(heard, saved.instrument, chord);
     if (j.score < 0.5 && j.rivalScore < 0.6) return;           // a knock or a voice, not a chord
     notes(j.notes);
     const word = j.verdict === 'right' ? `That’s ${chord}` : j.verdict === 'nearly' ? `Nearly ${chord}` : j.sounded ? `That sounded like ${j.sounded}` : `Not ${chord} yet`;
@@ -80,12 +81,17 @@ function strum(hit) {
     const el = $('#chord-word');                                // a small jump shows this strum was heard
     el.classList.remove('heard'); void el.offsetWidth; el.classList.add('heard');
     if (j.verdict === 'right') { lit.add(chord); picks[INSTRUMENTS[saved.instrument].set.indexOf(chord)].classList.add('lit'); }
+    const tally = (saved.log.tally[`${saved.instrument} ${chord}`] ??= { right: 0, nearly: 0, wrong: 0 });
+    tally[j.verdict]++;
     note('chords', {
-      on: saved.instrument, want: chord, got: j.verdict, sounded: j.sounded, score: +j.score.toFixed(2), rival: j.rival + ' ' + j.rivalScore.toFixed(2),
-      heard: [...heard.chroma].map(v => Math.round(v * 9)).join(''), db: Math.round(toDb(hit.level)),
-    });
+      on: saved.instrument, when: clock(), want: chord, got: j.verdict, sounded: j.sounded, slips: inShort(j, saved.instrument), score: +j.score.toFixed(2), rival: j.rival + ' ' + j.rivalScore.toFixed(2),
+      heard: [...heard.chroma].map(v => Math.round(v * 9)).join(''), db: Math.round(toDb(hit.level)), parts: parts(heard.tones),
+    }, 12, e => e.on + e.want);
   });
 }
+
+// For the report: the strongest tones, as Hz:dB below the loudest.
+const parts = tones => [...tones].sort((a, b) => b.amp - a.amp).slice(0, 14).sort((a, b) => a.hz - b.hz).map(t => `${Math.round(t.hz)}:${Math.round(toDb(t.amp))}`).join(' ');
 
 // ---------- One string at a time ----------
 

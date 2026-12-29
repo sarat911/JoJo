@@ -1,6 +1,6 @@
 import { chordSvg } from './diagram.js';
 import { INSTRUMENTS } from './instruments.js';
-import { Run, hearChord } from './judge.js';
+import { Run, hearChord, inShort } from './judge.js';
 import { SONGS, barsOf } from './songs.js';
 import { $, delay, ear, make, note, save, saved, state, tint } from './state.js';
 import { StrumWatch } from './strums.js';
@@ -110,7 +110,7 @@ export function stopPlay(word) {
 }
 
 function strum(hit) {
-  if (!run) return;
+  if (!run || !hit.sure) return;
   const b = run.judge.hit(hit.time - delay()), mine = run;
   if (!b) return;
   const line = $('#lane .hit');
@@ -118,9 +118,10 @@ function strum(hit) {
   const seconds = Math.min(0.25, run.spb * saved.every * 0.8 - 0.06);
   watch.hear(hit, seconds, heard => {
     if (run !== mine) return;
-    const j = hearChord(heard.chroma, saved.instrument, b.chord);
+    const j = hearChord(heard, saved.instrument, b.chord);
     b.verdict = j.verdict;
     b.sounded = j.sounded;
+    b.slips = inShort(j, saved.instrument);
     const cell = bars[b.bar].querySelectorAll('i')[b.cell];
     cell.className = j.verdict === 'right' ? { on: 'lit', early: 'early', late: 'late' }[b.state] : j.verdict === 'nearly' ? 'nearly' : '';
     word(j.verdict === 'wrong' ? (j.sounded ? `That was ${j.sounded}` : 'Wrong chord')
@@ -143,7 +144,7 @@ function tick() {
     const c = Math.floor(beat + LEAD * run.per);
     if (c !== run.count && c >= 0) { run.count = c; $('#play-word').textContent = String((c % run.per) + 1); }
   } else if (run.count >= 0) { run.count = -1; $('#play-word').textContent = ''; }
-  for (const b of run.judge.missedBy(ear.now - delay())) { b.verdict = b.verdict || 'none'; word('Missed'); }
+  for (const b of run.judge.missedBy(ear.now - delay() - 0.25)) { b.verdict = b.verdict || 'none'; word('Missed'); }
   if (run.hush && ear.now > run.hush) { run.hush = 0; $('#play-word').textContent = ''; }
   if (ear.now > run.end + 0.5) return finish();
   requestAnimationFrame(tick);
@@ -156,7 +157,7 @@ function finish() {
   note('runs', {
     on: saved.instrument, piece: piece.title, bpm: saved.playBpm, every: saved.every, n: s.n, full: s.full, chord: s.chordRight, heard: s.heard,
     mid: Math.round(s.mid * 1000), spread: Math.round(s.spread * 1000), delay: Math.round(delay() * 1000),
-    map: judge.beats.map(b => `${b.chord}:${b.off === null ? '-' : Math.round(b.off * 1000)}${b.verdict === 'right' ? '' : b.verdict === 'nearly' ? '~' : b.sounded ? '=' + b.sounded : b.off === null ? '' : '?'}`).join(' '),
+    map: judge.beats.map(b => `${b.chord}:${b.off === null ? '-' : Math.round(b.off * 1000)}${b.verdict === 'right' ? '' : b.verdict === 'nearly' ? '~' + b.slips : b.sounded ? '=' + b.sounded : b.off === null ? '' : '?'}`).join(' '),
   }, 12);
   stopPlay(' ');
   $('#play-word').textContent = '';

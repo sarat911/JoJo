@@ -73,7 +73,7 @@ export function stopStrum(word) {
 }
 
 function strum(hit) {
-  if (!run) return;
+  if (!run || !hit.sure) return;
   const b = run.judge.hit(hit.time - delay());
   if (!b) return;
   const cell = cells[b.i % 4];
@@ -96,7 +96,7 @@ function tick() {
     if (at < COUNT) say(`Ready… ${at + 1}`);
     else if (at === COUNT) say('Go');
   }
-  run.judge.missedBy(ear.now - delay());
+  run.judge.missedBy(ear.now - delay() - 0.25);
   if (ear.now > run.t0 + (COUNT + BEATS) * run.step + 0.3) return finish();
   requestAnimationFrame(tick);
 }

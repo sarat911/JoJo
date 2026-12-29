@@ -233,6 +233,9 @@ export class OnsetFinder {
     this.fs = sampleRate;
     this.win = 1024;
     this.hop = 256;
+    this.gap = 0.15 * sampleRate;              // no two strums are closer than this
+    this.long = new FFT(LONG);
+    this.near = Math.round(0.012 * sampleRate);
     this.fft = new FFT(this.win);
     this.window = new Float64Array(this.win);
     let sum = 0;
@@ -250,11 +253,12 @@ export class OnsetFinder {
     this.reset();
   }
   reset() {
-    this.buf = new Float32Array(this.win);
+    this.buf = new Float32Array(4 * LONG);
     this.filled = 0;
     this.frames = [];
     this.flux = [];
-    this.lastOnset = -1e9;
+    this.lastOnset = this.lastSure = -1e9;
+    this.maybe = this.next = null;
   }
   push(samples, firstIndex) {
     const found = [];
@@ -262,20 +266,48 @@ export class OnsetFinder {
     while (at < samples.length) {
       const take = Math.min(this.hop - (this.filled % this.hop), samples.length - at);
       this.buf.copyWithin(0, take);
-      this.buf.set(samples.subarray(at, at + take), this.win - take);
+      this.buf.set(samples.subarray(at, at + take), this.buf.length - take);
       this.filled += take;
       at += take;
       if (this.filled % this.hop === 0 && this.filled >= this.win) {
-        const hit = this.frame(firstIndex + at);
-        if (hit) found.push(hit);
+        const end = firstIndex + at, hit = this.sharp(end) || this.soft();
+        if (hit) this.maybe = hit;
+        while (this.maybe && end >= this.maybe.index + this.near + LONG) {
+          // A far stronger rise right behind it is the strum, and this was something before it.
+          const { maybe, next } = this, sure = !(next?.strength > 3 * maybe.strength) && this.grew(maybe.index - end);
+          found.push({ ...maybe, sure });
+          if (sure) this.lastSure = maybe.index;
+          this.maybe = sure ? null : next;
+          this.lastOnset = this.maybe?.index ?? this.lastSure;
+          this.next = null;
+        }
       }
     }
     return found;
   }
-  frame(endIndex) { return this.sharp(endIndex) || this.soft(); }
+  // Strings that ring together swell and fade, which can look like a soft strum. So once the sound has
+  // gone on for a moment, compare it with the moment before: a strum makes most of its tones louder.
+  grew(at) {
+    const spectrum = from => {
+      const re = new Float64Array(LONG), im = new Float64Array(LONG);
+      for (let i = 0; i < LONG; i++) re[i] = this.buf[from + i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / LONG)) * 4 / LONG;
+      this.long.run(re, im);
+      return re.map((v, k) => Math.hypot(v, im[k]));
+    };
+    const start = this.buf.length + at, before = spectrum(start - Math.round(0.02 * this.fs) - LONG), after = spectrum(start + this.near);
+    const step = LONG / this.win, high = Math.round(3000 * LONG / this.fs);
+    let tones = 0, louder = 0;
+    for (let k = 2 * step; k < high; k++) {
+      const m = Math.max(before[k], after[k]), room = this.noise[Math.min(this.bins - 1, Math.max(0, Math.round(k / step) - this.loBin))];
+      if (m < Math.max(before[k - 1], after[k - 1], before[k + 1], after[k + 1], 2 * room, 1e-5)) continue;
+      tones++;
+      if (after[k] > before[k] * 1.26) louder++;
+    }
+    return louder >= 0.33 * tones;
+  }
   sharp(endIndex) {
     const { win, re, im, window: w, loBin, bins, smooth, noise } = this;
-    for (let i = 0; i < win; i++) { re[i] = this.buf[i] * w[i]; im[i] = 0; }
+    for (let i = 0, from = this.buf.length - win; i < win; i++) { re[i] = this.buf[from + i] * w[i]; im[i] = 0; }
     this.fft.run(re, im);
     const log = new Float32Array(bins);
     let energy = 0;
@@ -314,10 +346,14 @@ export class OnsetFinder {
     for (let i = Math.max(0, n - 18); i < n - 4; i++) before = Math.min(before, this.flux[i].level);
     for (let i = n - 4; i < n; i++) after = Math.max(after, this.flux[i].level);
     if (after < before * 1.41 || after < this.least || after < this.loud * 0.05) return null;
-    if (c.index - this.lastOnset < 0.11 * this.fs) return null;
+    const hit = { index: c.index, strength: c.flux, level: after };
+    if (c.index - this.lastOnset < this.gap) {
+      if (this.maybe && c.flux > (this.next?.strength || 0)) this.next = hit;
+      return null;
+    }
     this.lastOnset = c.index;
     this.loud = Math.max(this.loud, after);
-    return { index: c.index, strength: c.flux, level: after };
+    return hit;
   }
   // In a noisy room a soft or slow strum has no single sharp rise, but it stays louder than
   // before: by 8 dB or more over the next 60 ms.
@@ -344,8 +380,11 @@ export class OnsetFinder {
 
 const LOW = 38, HIGH = 91, PER = 3;           // spectrum: D2 to G6, three steps per semitone
 const BINS = (HIGH - LOW) * PER + 1;
+const LONG = 4096;                          // samples for a second look at a strum
 const FFT_SIZE = 16384;
-const TONES = [0.45, 0.88];                   // a mellow and a bright version of every note
+// How loud each overtone of a note is: mellow, bright, and hollow, where the second one leads, as on
+// strings plucked near the bridge or heard through a small mic.
+const TONES = [h => 0.45 ** h, h => 0.88 ** h, h => [0.25, 1, 0.45, 0.5, 0.25, 0.25, 0.2, 0.15, 0.1, 0.1][h]];
 
 export class ChordEar {
   // low and high: the notes this instrument can play in first position
@@ -367,7 +406,7 @@ export class ChordEar {
       const col = new Float64Array(BINS);
       const f0 = midiToHz(this.low + n);
       for (let h = 1; h <= 10; h++) {
-        const f = f0 * h, amp = tone ** (h - 1);
+        const f = f0 * h, amp = tone(h - 1);
         for (let b = 0; b < BINS; b++) {
           const fb = midiToHz(LOW + b / PER);
           const u = Math.abs(fb - f) * T;         // distance in window widths
@@ -432,7 +471,19 @@ export class ChordEar {
     let top = 0;
     for (const v of chroma) top = Math.max(top, v);
     if (top > 0) for (let i = 0; i < 12; i++) chroma[i] /= top;
-    return { chroma, notes, level };
+    // The separate tones in the sound, loudest 1, so that an overtone can be told from a note.
+    const tones = [], from = Math.floor(75 / hzPerBin), to = Math.ceil(1500 / hzPerBin), mag = new Float64Array(to + 3);
+    let most = 0;
+    for (let k = from - 2; k < to + 3; k++) { mag[k] = Math.hypot(re[k], im[k]); most = Math.max(most, mag[k]); }
+    for (let k = from; k < to; k++) {
+      if (mag[k] < most * 0.01 || mag[k] <= mag[k - 1] || mag[k] < mag[k + 1] || mag[k] <= mag[k - 2] || mag[k] <= mag[k + 2]) continue;
+      // It has to stand out from the room, which is what the quieter parts near it are.
+      const near = mag.slice(Math.max(from - 2, k - 24), k + 25).sort();
+      if (mag[k] < 7 * near[near.length >> 2]) continue;
+      const l = Math.log(mag[k - 1]), m = Math.log(mag[k]), r = Math.log(mag[k + 1]);
+      tones.push({ hz: (k + 0.5 * (l - r) / (l - 2 * m + r)) * hzPerBin, amp: mag[k] / most });
+    }
+    return { chroma, tones, notes, level };
   }
 }
 
@@ -465,20 +516,4 @@ export function fit(chroma, pcs) {
     if (pcs.includes(i)) hit += v;
   }
   return all ? hit / Math.sqrt(all * pcs.length) : 0;
-}
-
-// Is this the chord we asked for? Compares it with every other major and minor chord.
-export function judgeChord(chroma, name) {
-  const want = triad(name);
-  const score = fit(chroma, want.pcs);
-  let rival = null, best = 0;
-  for (const t of ALL_TRIADS) {
-    if (t.name === name) continue;
-    const s = fit(chroma, t.pcs);
-    if (s > best) { best = s; rival = t.name; }
-  }
-  const missing = want.pcs.filter(pc => chroma[pc] < 0.16);
-  const extra = [];
-  for (let i = 0; i < 12; i++) if (!want.pcs.includes(i) && chroma[i] > 0.5) extra.push(i);
-  return { score, rival, rivalScore: best, ok: score >= 0.8 && score > best, missing, extra };
 }

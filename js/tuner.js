@@ -7,6 +7,7 @@ const GOOD = 5, STILL_GOOD = 10;  // cents: once in tune, a small wobble doesn't
 const NEAR = 20;                  // cents: from here on, only a small turn is needed
 const FAR = 150;                  // cents: further out than this, a string we didn't ask for could be any
 const SETTLE = 0.9, SHARP = 45;   // seconds, cents: a string can ring this sharp at first, then it sinks
+const SINKING = 0.8, WAIT = 3;  // cents in half a second, seconds: a slightly high string may still come right by itself
 const SHIFTS = 25;                // cents: turning one peg this much moves the other strings a little
 const HARD = 22;                  // cents a string sinks after a hard pluck
 const ENJOY = 1.2;                // seconds to see 'In tune' before the next string is asked for
@@ -105,6 +106,7 @@ export class Tuner {
       if (p.trace.length > 12) p.trace.shift();
       p.first ??= cents;
     }
+    p.path = [...(p.path || []).filter(q => q.t > t - 0.7 && q.t >= p.began), { t, cents }];
     p.seen = t;
     p.db = heard.db;
     p.top = Math.max(p.top, heard.db);
@@ -135,6 +137,10 @@ export class Tuner {
     this.latest = index;
     const past = p.trace.slice(-7), still = past.length === 7 && Math.max(...past) - Math.min(...past) < 2.5;
     const settled = rung > SETTLE || (rung > 0.45 && still);
+    // Has it sunk in the last half second? (Loosening the peg looks the same, and does no harm.)
+    const then = p.path.filter(q => q.t < t - 0.45), at = list => median(list.map(q => q.cents)), sinking = !then.length || at(then) - at(p.path.slice(-5)) > SINKING;
+    // Once is enough: if the pluck before this one stayed high as well, it is high.
+    const wait = cents > -NEAR && cents < SHARP && (!settled || (sinking && cents > GOOD && cents < NEAR && rung < WAIT && !(this.tries.at(-1) > GOOD)));
     if (settled) {
       this.last[index] = cents;
       p.start ??= cents;
@@ -150,7 +156,7 @@ export class Tuner {
     // Three plucks and no change: they may be turning another string's peg, and could snap it.
     const before = this.tries.at(-3), stuck = before !== undefined && Math.abs(before - cents) < 8;
     const [say, word, more] = p.lit ? ['good', 'In tune', '']
-      : !settled && cents > -NEAR && cents < SHARP ? ['wait', 'Let it ring', '']
+      : wait ? ['wait', 'Let it ring', '']
         : size <= GOOD ? ['good', 'In tune', '']
           : size <= NEAR ? [low ? 'low' : 'high', low ? 'Slightly low' : 'Slightly high', `${low ? 'Tighten' : 'Loosen'} it a little, ${togo}.`]
             : [low ? 'low' : 'high', low ? 'Too low. Tighten it.' : 'Too high. Loosen it.',

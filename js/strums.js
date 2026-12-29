@@ -5,7 +5,8 @@ import { INSTRUMENTS } from './instruments.js';
 import { saved } from './state.js';
 
 export class StrumWatch {
-  // onStrum({ time, level }): time is on the audio clock, not yet corrected for the device's delay
+  // onStrum({ time, level, sure }): time is on the audio clock, not yet corrected for the device's delay.
+  // sure: most of the sound grew, so it isn't just the strings swelling as they fade
   constructor(ear, instrument, onStrum) {
     this.ear = ear;
     this.onStrum = onStrum;
@@ -19,7 +20,7 @@ export class StrumWatch {
   block(samples, frame, deaf) {
     if (deaf) { this.finder.reset(); this.waiting = []; return; }
     for (const hit of this.finder.push(samples, frame)) {
-      this.onStrum({ time: hit.index / this.ear.rate, level: hit.level, index: hit.index });
+      this.onStrum({ ...hit, time: hit.index / this.ear.rate });
     }
     while (this.waiting.length && this.ear.end >= this.waiting[0].until) {
       const w = this.waiting.shift();

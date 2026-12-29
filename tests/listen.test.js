@@ -7,13 +7,15 @@ import { Run, hearChord } from '../js/judge.js';
 import { SONGS, barsOf } from '../js/songs.js';
 
 const FS = 48000;
-let seed = 1;
+let seed = +process.env.SEED || 1;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
-function pluck(out, midi, at, gain = 0.2, odd = 1, stop = Infinity) {
+// Some guitars and mics give far more of a string's second overtone than of the note itself.
+const HOLLOW = [0.18, 1, 0.4, 0.4, 0.15, 0.1];
+function pluck(out, midi, at, gain = 0.2, odd = 1, stop = Infinity, shape = null) {
   const f = midiToHz(midi), from = Math.round(at * FS);
-  for (let h = 1; h <= 12; h++) {
-    const amp = (h % 2 ? odd : 1) * gain * Math.abs(Math.sin(Math.PI * h * 0.18)) / h ** 0.8, fall = 1.4 / h ** 0.6, turn = rand() * 6.28;
+  for (let h = 1; h <= (shape?.length || 12); h++) {
+    const amp = gain * (shape ? shape[h - 1] : (h % 2 ? odd : 1) * Math.abs(Math.sin(Math.PI * h * 0.18)) / h ** 0.8), fall = 1.4 / h ** 0.6, turn = rand() * 6.28;
     const end = Math.min(out.length - from, 2 * FS, (stop - at) * FS);
     for (let i = 0; i < end; i++) out[from + i] += Math.min(1, (end - i) / 900) * amp * Math.exp(-i / FS / fall) * Math.min(1, i / 60) * Math.sin(2 * Math.PI * f * h * i / FS + turn);
   }
@@ -25,10 +27,10 @@ function sound(seconds, draw) {
   return x;
 }
 // A new strum stops the strings that were ringing.
-const strum = (x, notes, at, stop) => notes.filter(m => m !== null).forEach((m, i) => pluck(x, m, at + i * 0.01, 0.12 + rand() * 0.08, 1, stop));
+const strum = (x, notes, at, stop, shape) => notes.filter(m => m !== null).forEach((m, i) => pluck(x, m, at + i * 0.01, 0.12 + rand() * 0.08, 1, stop, shape));
 
 for (const name of Object.keys(INSTRUMENTS)) {
-  const { strings, set, range } = INSTRUMENTS[name];
+  const { strings, set, range, chords } = INSTRUMENTS[name];
 
   // The string named most in the last half second, and its middle reading.
   const tune = (x, listener = new StringEar(FS, strings)) => {
@@ -72,15 +74,42 @@ for (const name of Object.keys(INSTRUMENTS)) {
     for (let i = 0; i < strings.length; i++) assert.equal(tune(x.subarray(0, Math.round((1.2 + i) * FS)))?.index, i, `string ${strings[i].number}`);
   });
 
+  const ear = new ChordEar(FS, ...range);
+  const listen = (notes, shape) => ear.analyse(sound(1, y => strum(y, notes, 0.1, Infinity, shape)).subarray(0.15 * FS, 0.15 * FS + 12288));
+
   test(`${name}: each chord is told apart from the others and from open strings`, () => {
-    const ear = new ChordEar(FS, ...range);
-    const listen = notes => ear.analyse(sound(1, y => strum(y, notes, 0.1)).subarray(0.15 * FS, 0.15 * FS + 12288)).chroma;
     for (const played of set) {
-      const chroma = listen(chordNotes(name, played));
-      for (const want of set) assert.equal(hearChord(chroma, name, want).verdict === 'right', want === played, `asked ${want}, played ${played}`);
+      const heard = listen(chordNotes(name, played));
+      for (const want of set) assert.equal(hearChord(heard, name, want).verdict === 'right', want === played, `asked ${want}, played ${played}`);
     }
     const open = listen(strings.map(s => s.midi));
     for (const want of set) assert.notEqual(hearChord(open, name, want).verdict, 'right', `open strings passed for ${want}`);
+  });
+
+  test(`${name}: strong overtones aren't taken for extra notes`, () => {
+    for (const played of set) for (let k = 0; k < 5; k++) {
+      const got = hearChord(listen(chordNotes(name, played), HOLLOW), name, played);
+      assert.equal(got.verdict, 'right', `${played}: ${got.verdict}. ${got.tip}`);
+    }
+  });
+
+  test(`${name}: a noisy room isn't taken for wrong notes`, () => {
+    for (const played of set) for (let k = 0; k < 8; k++) {
+      let rumble = 0;
+      const x = sound(1, y => { strum(y, chordNotes(name, played), 0.1); for (let i = 0; i < y.length; i++) { rumble = 0.996 * rumble + rand() - 0.5; y[i] = y[i] * 0.2 + rumble * 0.003; } });
+      const got = hearChord(ear.analyse(x.subarray(0.15 * FS, 0.15 * FS + 12288)), name, played);
+      assert.equal(got.verdict, 'right', `${played}: ${got.verdict}. ${got.tip}`);
+      assert.equal(got.slips.length, 0, `${played}: ${got.tip}`);
+    }
+  });
+
+  test(`${name}: a finger that isn't pressing is missed, and named`, () => {
+    for (const shape of [null, HOLLOW]) for (const want of set) chords[want].frets.forEach((fret, i) => {
+      if (fret < 1) return;
+      const got = hearChord(listen(chordNotes(name, want).map((m, k) => (k === i ? strings[i].midi : m)), shape), name, want);
+      assert.equal(got.verdict, 'nearly', `${want} without string ${strings[i].number}`);
+      assert.match(got.tip, new RegExp(`^String ${strings[i].number} is ringing open`), want);
+    });
   });
 
   test(`${name}: finds strums on time and ignores the click`, () => {
@@ -90,10 +119,18 @@ for (const name of Object.keys(INSTRUMENTS)) {
       for (let b = 0; b < 14; b++) for (let i = 0; i < 672; i++) y[Math.round((0.3 + b * 0.3) * FS) + i] += 0.2 * Math.sin(2 * Math.PI * 4200 * i / FS) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / 672));
     });
     const finder = new OnsetFinder(FS), hits = [];
-    for (let i = 0; i < x.length; i += 512) hits.push(...finder.push(x.subarray(i, Math.min(x.length, i + 512)), i));
+    for (let i = 0; i < x.length; i += 512) hits.push(...finder.push(x.subarray(i, Math.min(x.length, i + 512)), i).filter(h => h.sure));
     assert.equal(hits.length, times.length);
     // A strum takes 30 to 50 ms to cross the strings, so allow for where in it the peak falls.
     hits.forEach((h, i) => assert.ok(h.index / FS - times[i] > -0.01 && h.index / FS - times[i] < 0.06, `strum ${i}: ${h.index / FS - times[i]}`));
+  });
+
+  test(`${name}: strings that swell as they ring aren't taken for more strums`, () => {
+    for (const chord of set) for (let k = 0; k < 6; k++) {
+      const x = sound(3, y => strum(y, chordNotes(name, chord), 0.4)), finder = new OnsetFinder(FS), hits = [];
+      for (let i = 0; i < x.length; i += 512) hits.push(...finder.push(x.subarray(i, Math.min(x.length, i + 512)), i).filter(h => h.sure));
+      assert.equal(hits.length, 1, `${chord}: ${hits.map(h => (h.index / FS).toFixed(2))}`);
+    }
   });
 }
 

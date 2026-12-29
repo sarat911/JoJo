@@ -6,7 +6,7 @@ import { INSTRUMENTS } from '../js/instruments.js';
 import { Tuner } from '../js/tuner.js';
 
 const FS = 48000, STEP = 2048, DT = STEP / FS;
-let seed = 7;
+let seed = +process.env.SEED || 7;
 const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 
 // One pluck of a string that is in tune. Phones hear little below 130 Hz.
@@ -110,6 +110,19 @@ test('turning the wrong peg is noticed', () => {
   let more = '';
   for (let k = 0; k < 5; k++) { room.pluck(0); more = room.run(2, s => { more = s.more || more; }).more || more; }
   assert.match(more, /Is that the peg for string 6/);
+});
+
+test('a string that rings sharp and sinks into tune is left alone', () => {
+  // As the D string on a real guitar did: 17 cents sharp, and down to 2 after three seconds.
+  const { strings } = INSTRUMENTS.guitar, tuner = new Tuner(FS, strings), x = new Float32Array(4 * FS).map(() => (rand() - 0.5) * 0.001), said = [];
+  for (let h = 1; h <= 6; h++) for (let k = 0, turn = 0; k + 14400 < x.length; k++) {
+    turn += midiToHz(strings[2].midi + (1 + 16 * Math.exp(-k / FS / 1.1)) / 100) * h / FS;
+    x[k + 14400] += 0.1 / h * Math.exp(-k / FS / 1.5) * Math.min(1, k / 60) * Math.sin(2 * Math.PI * turn);
+  }
+  tuner.want(2);
+  for (let end = tuner.length; end <= x.length && said.at(-1) !== 'next'; end += STEP) said.push(tuner.look(x.subarray(end - tuner.length, end), end / FS)?.say);
+  assert.ok(!said.includes('high'), said.join());
+  assert.ok(tuner.done.has(2), said.join());
 });
 
 test('a voice gets no orders', () => {

@@ -199,7 +199,7 @@ export class Ear {
     const mid = median(found), spread = median(found.map(v => Math.abs(v - mid)));
     // Does this speaker rattle enough for a click to pass as a strum? Then ask for more than that.
     const finder = new OnsetFinder(fs), from = Math.round((first - 0.4) * fs);
-    const fooled = finder.push(this.slice(from, Math.round((count * step + 0.8) * fs)), from).map(h => h.level);
+    const fooled = finder.push(this.slice(from, Math.round((count * step + 0.8) * fs)), from).filter(h => h.sure).map(h => h.level);
     const leak = fooled.length > 1 ? Math.max(...fooled) * 1.6 : 0;
     return { ok: spread < 0.012, heard: found.length, seconds: mid, spread, leak, fooled: fooled.length };
   }
