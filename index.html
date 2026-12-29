@@ -9,23 +9,24 @@
 <meta name="theme-color" content="#1c1330" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/besley.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=202612290219">
+<link rel="stylesheet" href="style.css?v=202612290426">
 <script type="importmap">
 { "imports": {
-  "./js/audio.js": "./js/audio.js?v=202612290219",
-  "./js/diagram.js": "./js/diagram.js?v=202612290219",
-  "./js/dsp.js": "./js/dsp.js?v=202612290219",
-  "./js/instruments.js": "./js/instruments.js?v=202612290219",
-  "./js/judge.js": "./js/judge.js?v=202612290219",
-  "./js/report.js": "./js/report.js?v=202612290219",
-  "./js/songs.js": "./js/songs.js?v=202612290219",
-  "./js/state.js": "./js/state.js?v=202612290219",
-  "./js/strums.js": "./js/strums.js?v=202612290219",
-  "./js/tuner.js": "./js/tuner.js?v=202612290219",
-  "./js/view-chord.js": "./js/view-chord.js?v=202612290219",
-  "./js/view-play.js": "./js/view-play.js?v=202612290219",
-  "./js/view-strum.js": "./js/view-strum.js?v=202612290219",
-  "./js/view-tune.js": "./js/view-tune.js?v=202612290219"
+  "./js/audio.js": "./js/audio.js?v=202612290426",
+  "./js/diagram.js": "./js/diagram.js?v=202612290426",
+  "./js/dsp.js": "./js/dsp.js?v=202612290426",
+  "./js/hand.js": "./js/hand.js?v=202612290426",
+  "./js/instruments.js": "./js/instruments.js?v=202612290426",
+  "./js/judge.js": "./js/judge.js?v=202612290426",
+  "./js/report.js": "./js/report.js?v=202612290426",
+  "./js/songs.js": "./js/songs.js?v=202612290426",
+  "./js/state.js": "./js/state.js?v=202612290426",
+  "./js/strums.js": "./js/strums.js?v=202612290426",
+  "./js/tuner.js": "./js/tuner.js?v=202612290426",
+  "./js/view-chord.js": "./js/view-chord.js?v=202612290426",
+  "./js/view-play.js": "./js/view-play.js?v=202612290426",
+  "./js/view-strum.js": "./js/view-strum.js?v=202612290426",
+  "./js/view-tune.js": "./js/view-tune.js?v=202612290426"
 } }
 </script>
 </head>
@@ -65,14 +66,37 @@
     <p id="tune-help" class="note">JoJo asks for one string at a time. To go to another one, tap its letter.</p>
   </section>
 
-  <section id="view-chord" class="view chord" aria-label="Chord check" hidden>
-    <div id="chord-pick" class="panes four"></div>
+  <section id="view-chord" class="view chord" aria-label="Chords and chord changes" hidden>
+    <div id="hand" class="hand" role="img" aria-label="A hand on the first five frets, moving between chords">
+      <div class="hand-says"><b id="hand-chord"></b><span id="hand-phase"></span></div>
+      <div id="hand-beats" class="hand-beats" aria-hidden="true"><i>1</i><i>2</i><i>3</i><i>4</i></div>
+      <div id="hand-flat" class="pic" hidden></div>
+    </div>
+    <div id="verdict" class="verdict">
+      <div><p id="chord-word" class="word" role="status"></p><p id="chord-tip" class="tip"></p></div>
+      <ul id="chord-notes" class="notes"></ul>
+    </div>
+    <div id="chord-bars" class="panes four bars"></div>
+    <label class="scrub"><span class="sr">Move through the loop by hand</span><input id="chord-scrub" type="range" min="0" max="16" step="0.01" value="0"></label>
+    <div class="controls">
+      <button id="chord-go" class="main">Start</button>
+      <div class="stepper" data-for="chord"><button aria-label="Slower">−</button><span><output id="chord-bpm">50</output>beats a minute</span><button aria-label="Faster">+</button></div>
+      <div class="switch small-switch" role="radiogroup" aria-label="Who plays">
+        <button role="radio" data-who="you" aria-checked="true">I play</button>
+        <button role="radio" data-who="jojo" aria-checked="false">JoJo plays</button>
+      </div>
+      <button id="chord-slow" aria-pressed="false">Slow each change</button>
+    </div>
     <div class="chord-body">
-      <div id="chord-pic" class="pic"></div>
-      <div class="chord-says">
-        <p id="chord-word" class="word" role="status"></p>
-        <ul id="chord-notes" class="notes"></ul>
-        <p id="chord-tip" class="tip"></p>
+      <div class="chord-side">
+        <h2 id="moves-title"></h2>
+        <ul id="moves" class="moves"></ul>
+        <p id="moves-tip"></p>
+      </div>
+      <div class="chord-side">
+        <label class="pick">Practice loop<select id="chord-loop"></select></label>
+        <div id="chord-views" class="row" role="group" aria-label="Where to look from"></div>
+        <p class="small">Drag the hand to turn it. Tap a bar to stop there and practise that chord alone.</p>
         <div class="row">
           <button id="chord-hear">Hear it</button>
           <button id="chord-each">Check each string</button>
@@ -139,6 +163,6 @@
   <pre id="report-text" tabindex="0"></pre>
 </details>
 
-<script type="module" src="js/app.js?v=202612290219"></script>
+<script type="module" src="js/app.js?v=202612290426"></script>
 </body>
 </html>

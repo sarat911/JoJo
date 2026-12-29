@@ -19,8 +19,14 @@ export const INSTRUMENTS = {
       C: { frets: [-1, 3, 2, 0, 1, 0], fingers: [0, 3, 2, 0, 1, 0] },
       D: { frets: [-1, -1, 0, 2, 3, 2], fingers: [0, 0, 0, 1, 3, 2] },
       Em: { frets: [0, 2, 2, 0, 0, 0], fingers: [0, 2, 3, 0, 0, 0] },
+      Am: { frets: [-1, 0, 2, 2, 1, 0], fingers: [0, 0, 2, 3, 1, 0] },
     },
-    set: ['G', 'C', 'D', 'Em'],
+    set: ['G', 'C', 'D', 'Em', 'Am'],
+    // Four bars each, for the Chord screen.
+    loops: [
+      ['Easiest', 'Em Am Em Am'], ['One finger moves', 'Am C Am C'], ['Ring finger glides', 'G D G D'], ['Hardest', 'C G C G'],
+      ['Song loop', 'G D Em C'], ['Song loop', 'C G Am Em'], ['Song loop', 'Am C G D'],
+    ],
   },
   ukulele: {
     label: 'Ukulele',
@@ -38,6 +44,10 @@ export const INSTRUMENTS = {
       Am: { frets: [2, 0, 0, 0], fingers: [2, 0, 0, 0] },
     },
     set: ['C', 'F', 'G', 'Am'],
+    loops: [
+      ['Easiest', 'Am F Am F'], ['One finger each', 'C Am C Am'], ['Hardest', 'C G C G'],
+      ['Song loop', 'C G Am F'], ['Song loop', 'C Am F G'], ['Song loop', 'F C G C'],
+    ],
   },
 };
 
