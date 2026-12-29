@@ -12,7 +12,8 @@ const blank = () => ({ tuner: [], unclear: [], chords: [], tally: {}, strum: [],
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
-export const saved = { instrument: 'guitar', delay: null, strumBpm: 70, playBpm: 70, chordBpm: 50, loops: {}, handView: 0, every: 3, log: blank(), ...load() };
+export const saved = { instrument: 'guitar', delay: null, strumBpm: 70, playBpm: 70, chordBpm: 50, loops: {}, handView: 0,
+  patternBpm: 50, pattern: 'pop', strumChord: {}, strumHold: 'pick', strumView: 0, checks: { time: true, way: false, loud: false, chord: false }, every: 3, log: blank(), ...load() };
 saved.log = { ...blank(), ...saved.log };
 saved.log.tuner = saved.log.tuner.filter(x => 'said' in x);   // drop entries from earlier tuners
 saved.log.unclear = saved.log.unclear.filter(x => 'parts' in x);

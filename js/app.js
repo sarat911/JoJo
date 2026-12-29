@@ -3,7 +3,7 @@
 import { $, ear, save, saved, state } from './state.js';
 import { mountTune, resetTune } from './view-tune.js';
 import { closeChord, mountChord, openChord, resetChord } from './view-chord.js';
-import { mountStrum, stopStrum } from './view-strum.js';
+import { mountStrum, openStrum, resetStrum, stopStrum } from './view-strum.js';
 import { mountPlay, openPlay, resetPlay, stopPlay } from './view-play.js';
 import { mountReport } from './report.js';
 
@@ -28,7 +28,7 @@ async function micOn() {
   showMic();
 }
 function micOff() {
-  stopStrum(''); stopPlay(' '); closeChord();
+  stopStrum(); stopPlay(' '); closeChord();
   ear.stop();
   document.body.dataset.mic = 'off';
   showMic();
@@ -56,7 +56,7 @@ document.addEventListener('visibilitychange', () => {
 const VIEWS = ['tune', 'chord', 'strum', 'play'];
 function go(view) {
   if (!VIEWS.includes(view)) view = 'tune';
-  stopStrum(''); stopPlay(' '); closeChord();
+  stopStrum(); stopPlay(' '); closeChord();
   state.view = view;
   document.body.dataset.view = view;
   for (const v of VIEWS) $('#view-' + v).hidden = v !== view;
@@ -66,6 +66,7 @@ function go(view) {
 }
 function openView() {
   if (state.view === 'chord') openChord();
+  if (state.view === 'strum') openStrum();
   if (state.view === 'play') openPlay();
 }
 document.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => go(b.dataset.go); });
@@ -77,8 +78,8 @@ function instrument(name) {
   saved.instrument = name;
   save();
   document.querySelectorAll('[data-instrument]').forEach(b => { b.ariaChecked = String(b.dataset.instrument === name); });
-  stopStrum('');
-  resetTune(); resetChord(); resetPlay();
+  stopStrum();
+  resetTune(); resetChord(); resetStrum(); resetPlay();
   openView();
 }
 document.querySelectorAll('[data-instrument]').forEach(b => { b.onclick = () => instrument(b.dataset.instrument); });

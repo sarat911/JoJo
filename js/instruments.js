@@ -22,6 +22,9 @@ export const INSTRUMENTS = {
       Am: { frets: [-1, 0, 2, 2, 1, 0], fingers: [0, 0, 2, 3, 1, 0] },
     },
     set: ['G', 'C', 'D', 'Em', 'Am'],
+    // How far each chord leans when up and down are told apart, in ms a string (see strumWay). On G they can't be.
+    leans: { C: 3.3, D: 1.5, Em: 3.2, Am: 2.8 },
+    strumChord: 'Em',
     // Four bars each, for the Chord screen.
     loops: [
       ['Easiest', 'Em Am Em Am'], ['One finger moves', 'Am C Am C'], ['Ring finger glides', 'G D G D'], ['Hardest', 'C G C G'],
@@ -44,6 +47,8 @@ export const INSTRUMENTS = {
       Am: { frets: [2, 0, 0, 0], fingers: [2, 0, 0, 0] },
     },
     set: ['C', 'F', 'G', 'Am'],
+    leans: { C: 1.5, F: -3.5, G: 0, Am: -4.8 },
+    strumChord: 'C',
     loops: [
       ['Easiest', 'Am F Am F'], ['One finger each', 'C Am C Am'], ['Hardest', 'C G C G'],
       ['Song loop', 'C G Am F'], ['Song loop', 'C Am F G'], ['Song loop', 'F C G C'],

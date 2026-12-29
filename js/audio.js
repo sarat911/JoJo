@@ -166,6 +166,20 @@ export class Ear {
     this.deafen(2.9);
   }
 
+  // One strum at a set time, cutting off the one before. up: thin strings first
+  strumAt(notes, time, { up = false, gain = 0.3, gap = 0.012 } = {}) {
+    const order = notes.filter(m => m !== null), bus = new GainNode(this.ctx, { gain });
+    if (up) order.reverse();
+    this.lastStrum?.gain.setTargetAtTime(0, time, 0.012);
+    this.lastStrum = bus;
+    bus.connect(this.out);
+    order.forEach((m, i) => {
+      const s = new AudioBufferSourceNode(this.ctx, { buffer: this.pluck(m) });
+      s.connect(bus);
+      s.start(time + i * gap);
+    });
+  }
+
   // ---------- How long sound takes to leave the speaker and come back through the mic ----------
 
   async measureDelay(onBeat = () => {}) {

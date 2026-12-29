@@ -517,3 +517,74 @@ export function fit(chroma, pcs) {
   }
   return all ? hit / Math.sqrt(all * pcs.length) : 0;
 }
+
+// ---------- Up or down? ----------
+
+// A down strum reaches the thick strings first, an up strum the thin ones. For each tone that belongs to one
+// string only, find the moment it is struck, then see whether those moments run up or down the strings.
+// Chord by chord the answer leans a little to one side, whatever the guitar; `middle` (ms a string) takes that off.
+export function strumWay(ear, index, notes, middle = 0) {
+  const fs = ear.rate, step = Math.round(0.002 * fs), blocks = 118, half = 11, wide = half * 2;
+  const from = Math.round(index - 0.083 * fs), x = ear.slice(from, step * blocks);
+  const strings = notes.map((m, i) => ({ m, i })).filter(s => s.m !== null), seen = [];
+  const hann = Float64Array.from({ length: wide }, (_, k) => 0.5 - 0.5 * Math.cos(2 * Math.PI * (k + 0.5) / wide));
+  for (const s of strings) for (let h = 1; h <= 10; h++) {
+    const hz = midiToHz(s.m) * h;
+    if (hz > 2600) break;
+    if (strings.some(o => o.i !== s.i && Math.abs(hz - midiToHz(o.m) * Math.max(1, Math.round(hz / midiToHz(o.m)))) < 22)) continue;
+    // Turn the sound so this tone stands still: it then jumps only when the string is struck again.
+    const turn = 2 * Math.PI * hz / fs, c = Math.cos(turn), d = Math.sin(turn), re = new Float64Array(blocks), im = new Float64Array(blocks);
+    let a = 1, b = 0;
+    for (let k = 0, n = 0; k < blocks; k++) for (let j = 0; j < step; j++, n++) {
+      re[k] += x[n] * a; im[k] += x[n] * b;
+      const t = a * c - b * d; b = a * d + b * c; a = t;
+    }
+    const R = [], I = [];
+    for (let k = 0; k + wide <= blocks; k++) {
+      let r = 0, i = 0;
+      for (let j = 0; j < wide; j++) { r += re[k + j] * hann[j]; i += im[k + j] * hann[j]; }
+      R.push(r); I.push(i);
+    }
+    const jump = [];
+    for (let k = half; k < R.length - half; k++) jump.push(Math.hypot(R[k + half] - R[k - half], I[k + half] - I[k - half]));
+    const top = Math.max(...jump), usual = jump.reduce((p, q) => p + q, 0) / jump.length;
+    if (!top) continue;
+    let at = 0, all = 0;
+    jump.forEach((v, k) => { const w = Math.max(0, v / top - 0.6); at += w * k; all += w; });
+    seen.push({ i: s.i, t: at / all * step / fs * 1000, w: Math.max(0, top / usual - 1.3) * Math.sqrt(top) });
+  }
+  const sum = f => seen.reduce((p, s) => p + s.w * f(s), 0), all = sum(() => 1);
+  if (!all) return { way: null, lean: 0 };
+  const mi = sum(s => s.i) / all, mt = sum(s => s.t) / all, across = sum(s => (s.i - mi) ** 2);
+  const lean = across > 1e-9 ? sum(s => (s.i - mi) * (s.t - mt)) / across - middle : 0;
+  return { way: Math.abs(lean) < 3 ? null : lean > 0 ? 'down' : 'up', lean };
+}
+
+// A soft strum over ringing strings is easy to miss. Look closely around the moment it was due: a string
+// that is struck again changes its tones at once. Returns how much changed (0 to 1) and where.
+export function struckNear(ear, index, notes, reach) {
+  const size = 2048, step = 240, from = Math.round(index) - reach - size, x = ear.slice(from, 2 * (reach + size));
+  const tones = notes.filter(m => m !== null).flatMap(m => [1, 2, 3, 4].map(h => 2 * Math.PI * midiToHz(m) * h / ear.rate));
+  const hann = Float64Array.from({ length: size }, (_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / size));
+  const tone = (at, w) => {
+    const c = Math.cos(2 * w), d = Math.sin(2 * w);
+    let a = Math.cos(w * at), b = Math.sin(w * at), re = 0, im = 0;
+    for (let i = 0; i < size; i += 2) { const v = x[at + i] * hann[i]; re += v * a; im += v * b; const t = a * c - b * d; b = a * d + b * c; a = t; }
+    return [re, im];
+  };
+  let best = { much: 0, index };
+  for (let at = size; at <= size + 2 * reach; at += step) {
+    let change = 0, all = 0;
+    for (const w of tones) {
+      const [ar, ai] = tone(at - size, w), [br, bi] = tone(at, w);
+      change += Math.hypot(ar - br, ai - bi); all += Math.hypot(ar, ai) + Math.hypot(br, bi);
+    }
+    if (all && change / all > best.much) best = { much: change / all, index: from + at };
+  }
+  return best;
+}
+// How loud a strum rings, in dB, once the noise of the pick is over.
+export function strumLevel(ear, index) {
+  const fs = ear.rate, lead = 1024, x = new Band(fs, 90, 2600).run(ear.slice(Math.round(index + 0.03 * fs) - lead, lead + Math.round(0.1 * fs)));
+  return toDb(rms(x, lead));
+}

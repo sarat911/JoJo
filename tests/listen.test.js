@@ -1,7 +1,7 @@
 // Made-up string sounds, so the tests need no recordings. Run with: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ChordEar, OnsetFinder, StringEar, median, midiToHz } from '../js/dsp.js';
+import { ChordEar, OnsetFinder, StringEar, median, midiToHz, struckNear, strumLevel, strumWay } from '../js/dsp.js';
 import { INSTRUMENTS, chordNotes } from '../js/instruments.js';
 import { Run, hearChord } from '../js/judge.js';
 import { SONGS, barsOf } from '../js/songs.js';
@@ -150,4 +150,47 @@ test('every song has a chord and words for every bar, on both instruments', () =
     for (const c of bars) assert.ok(INSTRUMENTS[name].chords[c], `${song.title}: no ${c} on ${name}`);
     for (const v of song.verses) assert.equal(v.bars.length, bars.length);
   }
+});
+
+// ---------- Strumming patterns ----------
+
+import { PATTERNS, PatternRun } from '../js/patterns.js';
+// Strings that are struck again stop what they were ringing, one after the other.
+function pattern(name, chord, strokes) {
+  const notes = chordNotes(name, chord), hits = notes.map(() => []);
+  for (const { t, up, gain } of strokes) {
+    const order = notes.map((_, i) => i).filter(i => notes[i] !== null);
+    if (up) order.reverse();
+    order.forEach((i, k) => hits[i].push({ t: t + k * 0.009, gain }));
+  }
+  const x = sound(strokes.at(-1).t + 1, y => hits.forEach((l, i) => l.forEach((h, k) => pluck(y, notes[i], h.t, h.gain, 1, l[k + 1]?.t))));
+  return { rate: FS, slice: (a, n) => Float32Array.from({ length: n }, (_, i) => x[a + i] || 0) };
+}
+test('up strums are told from down strums, or left open, on every chord that has a lean', () => {
+  for (const name of Object.keys(INSTRUMENTS)) for (const [chord, lean] of Object.entries(INSTRUMENTS[name].leans)) {
+    const strokes = Array.from({ length: 12 }, (_, i) => ({ t: 0.5 + i * 0.4, up: i % 2 === 1, gain: 0.15 })), ear = pattern(name, chord, strokes);
+    const said = strokes.map(s => [s.up ? 'up' : 'down', strumWay(ear, Math.round((s.t + 0.02) * FS), chordNotes(name, chord), lean).way]);
+    const wrong = said.filter(([a, b]) => b && a !== b).length;
+    assert.ok(wrong <= 3, `${name} ${chord}: ${wrong} wrong of 12`);
+  }
+});
+test('a closer look finds soft strums, and nothing where none was played', () => {
+  const ear = pattern('guitar', 'Em', [{ t: 0.5, gain: 0.2 }, { t: 1, up: true, gain: 0.08 }, { t: 2, gain: 0.2 }]), notes = chordNotes('guitar', 'Em');
+  assert.ok(struckNear(ear, 1.01 * FS, notes, 3000).much > 0.4);
+  assert.ok(struckNear(ear, 1.5 * FS, notes, 3000).much < 0.4);
+});
+test('a leaned strum measures louder', () => {
+  const ear = pattern('guitar', 'Em', [{ t: 0.5, gain: 0.12 }, { t: 1.2, gain: 0.22 }]);
+  assert.ok(strumLevel(ear, 1.21 * FS) - strumLevel(ear, 0.51 * FS) > 2.6);
+});
+test('a pattern run matches strums to strokes, and knows a gap from a miss', () => {
+  const run = new PatternRun(PATTERNS.pop, 0.5);               // D . D U . U D U
+  assert.equal(run.hit(0.02).state, 'on');
+  assert.equal(run.hit(0.55).extra, true);
+  assert.equal(run.hit(0.86).state, 'early');
+  assert.equal(run.hit(1.68).state, 'late');
+  assert.equal(run.hit(2.4, false), null);
+  assert.deepEqual(run.missedBy(3.4), [5, 6]);
+  assert.deepEqual([0, 2, 3, 5, 6, 7].map(k => run.way(k)), ['down', 'down', 'up', 'up', 'down', 'up']);
+  assert.equal(run.hit(4.01).k, 8);
 });

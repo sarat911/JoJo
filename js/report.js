@@ -66,7 +66,7 @@ function build() {
       }
     }
   }
-  if (log.strum.length) out.push('', 'strum', ...log.strum.map(x => `  ${x.on} ${x.bpm}bpm heard ${x.heard}/16 good ${x.good} mid ${x.mid} spread ${x.spread} delay ${x.delay}${x.measured ? '' : ' guessed'}`));
+  if (log.strum.length) out.push('', 'strum', ...log.strum.map(x => `  ${x.on} ${x.bpm}bpm ${x.pattern ? x.pattern + ' ' + x.chord + ' ' : ''}heard ${x.heard}/${x.of || 16} good ${x.good}${x.extra ? ' extra ' + x.extra : ''} mid ${x.mid} spread ${x.spread} delay ${x.delay}${x.measured ? '' : ' guessed'}${x.leans ? `\n    ways ${x.ways} [${x.leans}]` : ''}`));
   if (log.runs.length) out.push('', 'songs', ...log.runs.map(x => `  ${x.on} ${x.piece} ${x.bpm}bpm every ${x.every}: ${x.full}/${x.n} full, ${x.chord} chord, ${x.heard} heard, mid ${x.mid} spread ${x.spread}\n    ${x.map}`));
   return out.join('\n');
 }

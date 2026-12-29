@@ -9,24 +9,27 @@
 <meta name="theme-color" content="#1c1330" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/besley.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=202612290426">
+<link rel="stylesheet" href="style.css?v=202612290501">
 <script type="importmap">
 { "imports": {
-  "./js/audio.js": "./js/audio.js?v=202612290426",
-  "./js/diagram.js": "./js/diagram.js?v=202612290426",
-  "./js/dsp.js": "./js/dsp.js?v=202612290426",
-  "./js/hand.js": "./js/hand.js?v=202612290426",
-  "./js/instruments.js": "./js/instruments.js?v=202612290426",
-  "./js/judge.js": "./js/judge.js?v=202612290426",
-  "./js/report.js": "./js/report.js?v=202612290426",
-  "./js/songs.js": "./js/songs.js?v=202612290426",
-  "./js/state.js": "./js/state.js?v=202612290426",
-  "./js/strums.js": "./js/strums.js?v=202612290426",
-  "./js/tuner.js": "./js/tuner.js?v=202612290426",
-  "./js/view-chord.js": "./js/view-chord.js?v=202612290426",
-  "./js/view-play.js": "./js/view-play.js?v=202612290426",
-  "./js/view-strum.js": "./js/view-strum.js?v=202612290426",
-  "./js/view-tune.js": "./js/view-tune.js?v=202612290426"
+  "./js/audio.js": "./js/audio.js?v=202612290501",
+  "./js/diagram.js": "./js/diagram.js?v=202612290501",
+  "./js/dsp.js": "./js/dsp.js?v=202612290501",
+  "./js/hand.js": "./js/hand.js?v=202612290501",
+  "./js/instruments.js": "./js/instruments.js?v=202612290501",
+  "./js/judge.js": "./js/judge.js?v=202612290501",
+  "./js/patterns.js": "./js/patterns.js?v=202612290501",
+  "./js/report.js": "./js/report.js?v=202612290501",
+  "./js/soft.js": "./js/soft.js?v=202612290501",
+  "./js/songs.js": "./js/songs.js?v=202612290501",
+  "./js/state.js": "./js/state.js?v=202612290501",
+  "./js/strum-hand.js": "./js/strum-hand.js?v=202612290501",
+  "./js/strums.js": "./js/strums.js?v=202612290501",
+  "./js/tuner.js": "./js/tuner.js?v=202612290501",
+  "./js/view-chord.js": "./js/view-chord.js?v=202612290501",
+  "./js/view-play.js": "./js/view-play.js?v=202612290501",
+  "./js/view-strum.js": "./js/view-strum.js?v=202612290501",
+  "./js/view-tune.js": "./js/view-tune.js?v=202612290501"
 } }
 </script>
 </head>
@@ -106,7 +109,41 @@
     </div>
   </section>
 
-  <section id="view-strum" class="view strum" aria-label="Strum timing" hidden>
+  <section id="view-strum" class="view strum" aria-label="Strumming" hidden>
+    <div id="strum-hand" class="hand" role="img" aria-label="A hand strumming over the sound hole, down on the beats and up between them">
+      <div class="hand-says"><b id="strum-way"></b><span id="strum-phase"></span></div>
+      <p id="strum-flat" class="note" hidden>This browser can’t draw the hand. Follow the arrows below.</p>
+    </div>
+    <div id="strum-cells" class="cells"></div>
+    <div id="strum-verdict" class="verdict">
+      <div><p id="strum-word" class="word" role="status"></p><p id="strum-tip" class="tip"></p></div>
+    </div>
+    <div class="controls">
+      <button id="strum-go" class="main">Start</button>
+      <div class="stepper" data-for="pattern"><button aria-label="Slower">−</button><span><output id="strum-bpm">50</output>beats a minute</span><button aria-label="Faster">+</button></div>
+      <div class="switch small-switch" role="radiogroup" aria-label="Who strums">
+        <button role="radio" data-strummer="you" aria-checked="true">I play</button>
+        <button role="radio" data-strummer="jojo" aria-checked="false">JoJo plays</button>
+      </div>
+    </div>
+    <label class="scrub"><span class="sr">Move through the pattern by hand</span><input id="strum-scrub" type="range" min="0" max="8" step="0.01" value="0"></label>
+    <div id="strum-sum" class="sum" hidden></div>
+    <div class="chord-body">
+      <div class="chord-side">
+        <h2>Tell me about</h2>
+        <div id="strum-checks" class="checks"></div>
+        <p id="strum-note" class="small"></p>
+      </div>
+      <div class="chord-side">
+        <label class="pick">Pattern<select id="strum-pattern"></select></label>
+        <div id="strum-hold" class="switch hold" role="radiogroup" aria-label="Strum with">
+          <button role="radio" data-hold="pick">Pick</button>
+          <button role="radio" data-hold="fingers">Thumb and finger</button>
+        </div>
+        <div id="strum-views" class="row" role="group" aria-label="Where to look from"></div>
+        <div class="held"><label class="pick">Hold this chord<select id="strum-chord"></select></label><div id="strum-pic" class="pic"></div></div>
+      </div>
+    </div>
     <div id="delay-card" class="card">
       <div>
         <h2>Set this device’s delay first</h2>
@@ -114,14 +151,6 @@
       </div>
       <button id="delay-go" class="main">Measure</button>
     </div>
-    <div class="controls">
-      <button id="strum-go" class="main">Start</button>
-      <div class="stepper" data-for="strum"><button aria-label="Slower">−</button><span><output id="strum-bpm">70</output>beats a minute</span><button aria-label="Faster">+</button></div>
-    </div>
-    <div id="strum-beats" class="panes four beats"></div>
-    <p id="strum-word" class="word" role="status">Strum down on every click</p>
-    <div class="plot" aria-hidden="true"><span>Early</span><span>On the beat</span><span>Late</span><div id="plot"></div></div>
-    <div id="strum-sum" class="sum" hidden></div>
   </section>
 
   <section id="view-play" class="view play" aria-label="Play a song" hidden>
@@ -163,6 +192,6 @@
   <pre id="report-text" tabindex="0"></pre>
 </details>
 
-<script type="module" src="js/app.js?v=202612290426"></script>
+<script type="module" src="js/app.js?v=202612290501"></script>
 </body>
 </html>
