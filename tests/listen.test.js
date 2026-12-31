@@ -3,8 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ChordEar, OnsetFinder, StringEar, median, midiToHz, struckNear, strumLevel, strumWay } from '../js/dsp.js';
 import { INSTRUMENTS, chordNotes } from '../js/instruments.js';
-import { Run, hearChord } from '../js/judge.js';
-import { SONGS, barsOf } from '../js/songs.js';
+import { hearChord } from '../js/judge.js';
+import { SONGS, layOut, near, plainParts } from '../js/songs.js';
+import { mapSong } from '../js/lyrics.js';
 
 const FS = 48000;
 let seed = +process.env.SEED || 1;
@@ -134,22 +135,46 @@ for (const name of Object.keys(INSTRUMENTS)) {
   });
 }
 
-test('a run sorts strums into on time, early, late and missed', () => {
-  const run = new Run([0, 1, 2, 3].map(time => ({ time, chord: time < 2 ? 'G' : 'C' })), 1);
-  assert.equal(run.hit(0.02).state, 'on');
-  assert.equal(run.hit(0.85).state, 'early');
-  assert.equal(run.hit(2.2).state, 'late');
-  assert.equal(run.hit(2.21), null);
-  assert.equal(run.missedBy(3.5).length, 1);
-  assert.equal(run.summary().worst.key, 'G to C');
-});
-
-test('every song has a chord and words for every bar, on both instruments', () => {
+test('every song fits its bars, and has shapes for every chord on both instruments', () => {
   for (const song of SONGS) for (const name of Object.keys(INSTRUMENTS)) {
-    const bars = barsOf(song, name);
-    for (const c of bars) assert.ok(INSTRUMENTS[name].chords[c], `${song.title}: no ${c} on ${name}`);
-    for (const v of song.verses) assert.equal(v.bars.length, bars.length);
+    const plain = plainParts(song);
+    for (const parts of [plain, song.album?.(plain)].filter(Boolean)) {
+      const { slots, sections, bars, beats } = layOut(song, parts, name);
+      for (const s of slots) assert.ok(INSTRUMENTS[name].chords[s.chord], `${song.title}: no ${s.chord} on ${name}`);
+      for (const b of bars) assert.equal(b.chords.reduce((n, c) => n + c[1], 0), song.beats);
+      for (const s of sections) assert.equal(s.from % song.beats, 0);
+      assert.equal(bars.length * song.beats, beats);
+      for (const p of parts) p.words?.forEach((w, i) => assert.equal(w.length, p.lines[i].words));
+    }
   }
+});
+test('What a Beautiful Name keeps time with the album: 94 bars at 68 beats a minute', () => {
+  const song = SONGS[0], { sections } = layOut(song, song.album(plainParts(song)), 'ukulele'), at = name => sections.find(s => s.name === name).from * 60 / song.tempo;
+  assert.equal(sections.at(-1).to, 93 * 4);
+  // Seconds from verse 1, against timed lyrics of the recording; singing starts up to 3 s before a chorus or bridge lands.
+  for (const [name, sung] of [['Chorus 1', 25.6], ['Chorus 2', 85.4], ['Bridge', 163.4], ['Chorus 3', 219.5], ['Bridge, second half', 248.2], ['Chorus 4', 276.2]]) {
+    const lead = at(name) - at('Verse 1') - sung;
+    assert.ok(lead > 2 && lead < 3.2, `${name}: ${lead.toFixed(1)}`);
+  }
+});
+test('pasted words find their parts, with or without headings', () => {
+  const { shapes, plain } = SONGS[0];
+  let n = 0;
+  const line = l => Array.from({ length: l.words }, () => 'w' + ++n).join(' '), songs = plain.map(([k, v]) => shapes[k][v].map(line));
+  const looks = text => mapSong(text, shapes).sections.map(s => s.kind + s.lines.length).join(' '), want = 'verse4 chorus7 verse4 chorus9 bridge12 chorus7';
+  assert.equal(looks(songs.map(s => s.join('\n')).join('\n\n')), want);
+  assert.equal(looks(songs.map(s => s.join('\n')).join('\n')), want);
+  assert.equal(looks(songs.map((s, i) => `[${plain[i][0][0].toUpperCase()}${plain[i][0].slice(1)}]\n` + s.join('\n')).join('\n\n')), want);
+  assert.equal(looks(songs.map(s => s.join(' ')).join('\n\n')), want);
+  assert.equal(looks('some other song altogether'), '');
+});
+test('a strum near a change may belong to either chord', () => {
+  const slots = [{ at: 0, long: 4 }, { at: 4, long: 2 }, { at: 6, long: 4 }];
+  assert.deepEqual(near(slots, 2), [0]);
+  assert.deepEqual(near(slots, 3.6), [0, 1]);
+  assert.deepEqual(near(slots, 4.3), [1, 0]);
+  assert.deepEqual(near(slots, -0.3), [0]);
+  assert.deepEqual(near(slots, 11), []);
 });
 
 // ---------- Strumming patterns ----------

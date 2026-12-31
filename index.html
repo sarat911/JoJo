@@ -9,27 +9,29 @@
 <meta name="theme-color" content="#1c1330" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/besley.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=202612290501">
+<link rel="stylesheet" href="style.css?v=202612310517">
 <script type="importmap">
 { "imports": {
-  "./js/audio.js": "./js/audio.js?v=202612290501",
-  "./js/diagram.js": "./js/diagram.js?v=202612290501",
-  "./js/dsp.js": "./js/dsp.js?v=202612290501",
-  "./js/hand.js": "./js/hand.js?v=202612290501",
-  "./js/instruments.js": "./js/instruments.js?v=202612290501",
-  "./js/judge.js": "./js/judge.js?v=202612290501",
-  "./js/patterns.js": "./js/patterns.js?v=202612290501",
-  "./js/report.js": "./js/report.js?v=202612290501",
-  "./js/soft.js": "./js/soft.js?v=202612290501",
-  "./js/songs.js": "./js/songs.js?v=202612290501",
-  "./js/state.js": "./js/state.js?v=202612290501",
-  "./js/strum-hand.js": "./js/strum-hand.js?v=202612290501",
-  "./js/strums.js": "./js/strums.js?v=202612290501",
-  "./js/tuner.js": "./js/tuner.js?v=202612290501",
-  "./js/view-chord.js": "./js/view-chord.js?v=202612290501",
-  "./js/view-play.js": "./js/view-play.js?v=202612290501",
-  "./js/view-strum.js": "./js/view-strum.js?v=202612290501",
-  "./js/view-tune.js": "./js/view-tune.js?v=202612290501"
+  "./js/audio.js": "./js/audio.js?v=202612310517",
+  "./js/band.js": "./js/band.js?v=202612310517",
+  "./js/diagram.js": "./js/diagram.js?v=202612310517",
+  "./js/dsp.js": "./js/dsp.js?v=202612310517",
+  "./js/hand.js": "./js/hand.js?v=202612310517",
+  "./js/instruments.js": "./js/instruments.js?v=202612310517",
+  "./js/judge.js": "./js/judge.js?v=202612310517",
+  "./js/lyrics.js": "./js/lyrics.js?v=202612310517",
+  "./js/patterns.js": "./js/patterns.js?v=202612310517",
+  "./js/report.js": "./js/report.js?v=202612310517",
+  "./js/soft.js": "./js/soft.js?v=202612310517",
+  "./js/songs.js": "./js/songs.js?v=202612310517",
+  "./js/state.js": "./js/state.js?v=202612310517",
+  "./js/strum-hand.js": "./js/strum-hand.js?v=202612310517",
+  "./js/strums.js": "./js/strums.js?v=202612310517",
+  "./js/tuner.js": "./js/tuner.js?v=202612310517",
+  "./js/view-chord.js": "./js/view-chord.js?v=202612310517",
+  "./js/view-songs.js": "./js/view-songs.js?v=202612310517",
+  "./js/view-strum.js": "./js/view-strum.js?v=202612310517",
+  "./js/view-tune.js": "./js/view-tune.js?v=202612310517"
 } }
 </script>
 </head>
@@ -48,7 +50,7 @@
   <button data-go="tune" aria-current="page">Tune</button>
   <button data-go="chord">Chord</button>
   <button data-go="strum">Strum</button>
-  <button data-go="play">Play</button>
+  <button data-go="songs">Songs</button>
 </nav>
 
 <div id="gate" class="gate">
@@ -153,27 +155,48 @@
     </div>
   </section>
 
-  <section id="view-play" class="view play" aria-label="Play a song" hidden>
-    <div class="play-head">
-      <div>
-        <h2 id="song-title">Amazing Grace</h2>
-        <p id="song-info" class="small"></p>
+  <section id="view-songs" class="view songs" aria-label="Play a song with the band" hidden>
+    <div id="song-list" class="panes song-list"></div>
+    <div class="song-head">
+      <h2 id="song-title"></h2>
+      <p id="song-by" class="small"></p>
+    </div>
+    <div class="controls">
+      <button id="song-go" class="main">Start</button>
+      <div class="stepper" data-for="song"><button aria-label="Slower">−</button><span><output id="song-bpm">68</output>beats a minute</span><button aria-label="Faster">+</button></div>
+      <div class="switch small-switch" role="radiogroup" aria-label="Who plays the chords">
+        <button role="radio" data-strummer2="you">I play</button>
+        <button role="radio" data-strummer2="jojo">JoJo plays</button>
       </div>
-      <div class="controls">
-        <button id="play-go" class="main">Start</button>
-        <div class="stepper" data-for="play"><button aria-label="Slower">−</button><span><output id="play-bpm">70</output>beats a minute</span><button aria-label="Faster">+</button></div>
-        <div class="switch small-switch" role="radiogroup" aria-label="How often to strum">
-          <button role="radio" data-every="3" aria-checked="true">Once a bar</button>
-          <button role="radio" data-every="1" aria-checked="false">Every beat</button>
-        </div>
+      <div class="switch small-switch" role="radiogroup" aria-label="How you listen">
+        <button role="radio" data-out="ear">Earphones</button>
+        <button role="radio" data-out="spk">Speaker</button>
       </div>
     </div>
-    <div id="lane" class="lane"><div id="strip" class="strip"></div><i class="hit" aria-hidden="true"></i></div>
-    <div class="under">
-      <p id="play-word" class="word" role="status"></p>
+    <p id="song-out" class="small song-line"></p>
+    <details id="words-box" class="words-box">
+      <summary>Add the words</summary>
+      <label for="words">Paste the whole song here, all at once. The chords find their own places. The words stay in this browser.</label>
+      <textarea id="words" spellcheck="false" autocapitalize="off"></textarea>
+      <div class="row"><button id="words-go" class="main">Place the chords</button><button id="words-clear">Clear</button></div>
+    </details>
+    <p id="song-found" class="song-line" role="status"></p>
+    <div id="song-sum" class="song-sum" hidden></div>
+    <div class="song-tools">
+      <label class="pick">Practise<select id="song-part"></select></label>
+      <div id="order-box" class="switch small-switch" role="radiogroup" aria-label="Order of the parts">
+        <button role="radio" data-order="album">As recorded</button>
+        <button role="radio" data-order="paste">As pasted</button>
+      </div>
+      <button id="song-move" aria-pressed="false">Move a chord</button>
+      <p id="song-hint" class="small" aria-live="polite"></p>
+    </div>
+    <div id="sheet" class="sheet"></div>
+    <div id="song-bar" class="song-bar" hidden>
       <div class="hands"><figure><figcaption>Now</figcaption><div id="hand-now"></div></figure><figure><figcaption>Next</figcaption><div id="hand-next"></div></figure></div>
+      <div id="song-verdict" class="verdict"><div><p id="song-word" class="word" role="status"></p><p id="song-tip" class="tip"></p></div></div>
+      <button id="song-stop" class="main">Stop</button>
     </div>
-    <div id="result" class="result" hidden></div>
   </section>
 
 </main>
@@ -192,6 +215,6 @@
   <pre id="report-text" tabindex="0"></pre>
 </details>
 
-<script type="module" src="js/app.js?v=202612290501"></script>
+<script type="module" src="js/app.js?v=202612310517"></script>
 </body>
 </html>

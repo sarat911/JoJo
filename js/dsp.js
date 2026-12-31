@@ -588,3 +588,9 @@ export function strumLevel(ear, index) {
   const fs = ear.rate, lead = 1024, x = new Band(fs, 90, 2600).run(ear.slice(Math.round(index + 0.03 * fs) - lead, lead + Math.round(0.1 * fs)));
   return toDb(rms(x, lead));
 }
+
+// How much of a strum lies where strings sound and the band on a speaker stays out. Strings give 0.4 or more, the band 0.13 or less.
+export function stringShare(ear, index, seconds) {
+  const fs = ear.rate, lead = 2048, x = ear.slice(Math.round(index + 0.045 * fs) - lead, lead + Math.round(seconds * fs));
+  return rms(new Band(fs, 300, 2600).run(x), lead) / (rms(new Band(fs, 50, 250).run(x), lead) + 1e-9);
+}

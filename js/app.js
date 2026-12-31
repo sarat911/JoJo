@@ -4,7 +4,7 @@ import { $, ear, save, saved, state } from './state.js';
 import { mountTune, resetTune } from './view-tune.js';
 import { closeChord, mountChord, openChord, resetChord } from './view-chord.js';
 import { mountStrum, openStrum, resetStrum, stopStrum } from './view-strum.js';
-import { mountPlay, openPlay, resetPlay, stopPlay } from './view-play.js';
+import { mountSongs, openSongs, resetSongs, stopSong } from './view-songs.js';
 import { mountReport } from './report.js';
 
 // ---------- Mic ----------
@@ -28,7 +28,7 @@ async function micOn() {
   showMic();
 }
 function micOff() {
-  stopStrum(); stopPlay(' '); closeChord();
+  stopStrum(); stopSong(); closeChord();
   ear.stop();
   document.body.dataset.mic = 'off';
   showMic();
@@ -53,10 +53,11 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- Tabs ----------
 
-const VIEWS = ['tune', 'chord', 'strum', 'play'];
+const VIEWS = ['tune', 'chord', 'strum', 'songs'];
 function go(view) {
+  if (view === 'play') view = 'songs';         // an older address
   if (!VIEWS.includes(view)) view = 'tune';
-  stopStrum(); stopPlay(' '); closeChord();
+  stopStrum(); stopSong(); closeChord();
   state.view = view;
   document.body.dataset.view = view;
   for (const v of VIEWS) $('#view-' + v).hidden = v !== view;
@@ -67,7 +68,7 @@ function go(view) {
 function openView() {
   if (state.view === 'chord') openChord();
   if (state.view === 'strum') openStrum();
-  if (state.view === 'play') openPlay();
+  if (state.view === 'songs') openSongs();
 }
 document.querySelectorAll('[data-go]').forEach(b => { b.onclick = () => go(b.dataset.go); });
 addEventListener('hashchange', () => go(location.hash.slice(1)));
@@ -79,7 +80,7 @@ function instrument(name) {
   save();
   document.querySelectorAll('[data-instrument]').forEach(b => { b.ariaChecked = String(b.dataset.instrument === name); });
   stopStrum();
-  resetTune(); resetChord(); resetStrum(); resetPlay();
+  resetTune(); resetChord(); resetStrum(); resetSongs();
   openView();
 }
 document.querySelectorAll('[data-instrument]').forEach(b => { b.onclick = () => instrument(b.dataset.instrument); });
@@ -95,6 +96,6 @@ document.querySelectorAll('.stepper').forEach(box => {
   show();
 });
 
-mountTune(); mountChord(); mountStrum(); mountPlay(); mountReport();
+mountTune(); mountChord(); mountStrum(); mountSongs(); mountReport();
 instrument(saved.instrument);
 go(location.hash.slice(1));

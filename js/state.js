@@ -12,12 +12,13 @@ const blank = () => ({ tuner: [], unclear: [], chords: [], tally: {}, strum: [],
 function load() {
   try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; }
 }
-export const saved = { instrument: 'guitar', delay: null, strumBpm: 70, playBpm: 70, chordBpm: 50, loops: {}, handView: 0,
-  patternBpm: 50, pattern: 'pop', strumChord: {}, strumHold: 'pick', strumView: 0, checks: { time: true, way: false, loud: false, chord: false }, every: 3, log: blank(), ...load() };
+export const saved = { instrument: 'guitar', delay: null, strumBpm: 70, song: '', songBpm: 68, tempos: {}, songs: {}, songOut: 'ear', chordBpm: 50, loops: {}, handView: 0,
+  patternBpm: 50, pattern: 'pop', strumChord: {}, strumHold: 'pick', strumView: 0, checks: { time: true, way: false, loud: false, chord: false }, log: blank(), ...load() };
 saved.log = { ...blank(), ...saved.log };
 saved.log.tuner = saved.log.tuner.filter(x => 'said' in x);   // drop entries from earlier tuners
 saved.log.unclear = saved.log.unclear.filter(x => 'parts' in x);
 saved.log.chords = saved.log.chords.filter(x => 'parts' in x);
+saved.log.runs = saved.log.runs.filter(x => 'right' in x);
 export function save() {
   try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* private mode: nothing is kept, all else works */ }
 }

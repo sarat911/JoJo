@@ -75,6 +75,9 @@ export function openChord() {
 }
 export function closeChord() { watch?.close(); watch = null; }
 
+// Go back and forth between two chords, from another screen.
+export function practise(a, b) { setLoop([a, b, a, b]); pause(); at = 0; }
+
 async function hands() {
   if (flat) return;
   try {
