@@ -40,9 +40,10 @@ export async function makeHand(box) {
     let x = 0, y = 0, k = 0;
     for (const f in s) {
       const { string, fret } = s[f];
-      // Two fingers at one fret stand side by side.
+      // Two fingers at one fret stand side by side. Three share out its whole width.
       const beside = Object.keys(s).filter(g => g !== f && s[g].fret === fret), shift = beside.length ? (beside.some(g => g < f) ? 0.2 : -0.7) : 0;
-      at[f] = V(fretX(fret - 1) * 0.32 + fretX(fret) * 0.68 + shift * scale / 65, stringY(string), 0.72);
+      const along = beside.length > 1 ? 0.2 + 0.33 * beside.filter(g => g < f).length : 0.68;
+      at[f] = V(fretX(fret - 1) * (1 - along) + fretX(fret) * along + (beside.length > 1 ? 0 : shift * scale / 65), stringY(string), 0.72);
       x += at[f].x - KNUCKLE[f]; y += at[f].y; k++;
     }
     x /= k; y = -half - 2 + clamp(y / k * 0.45, -0.5, 0.7);

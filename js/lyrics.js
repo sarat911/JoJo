@@ -1,8 +1,8 @@
 // Reads a whole pasted song and finds its verses, choruses and bridge, with or without headings.
 const CHORD = /^[([]?[A-G][#b♯♭]?(maj|min|m|sus|add|dim|aug)?\d*(sus\d?|add\d)?(\/[A-G][#b♯♭]?)?[)\]]?$/;
 const HEAD = /^[\s[({*#-]*(?:\d+(?:st|nd|rd|th)?\s*(?:half\s*(?:of\s*)?)?)?(verse|pre-?chorus|chorus|refrain|bridge|tag|ending|outro|intro|instrumental|interlude|turnaround)\b[\s\w.:&,()\/-]{0,24}[\])}*:\s]*$/i;
-const KIND = { verse: 'verse', chorus: 'chorus', refrain: 'chorus', bridge: 'bridge', tag: 'tag', ending: 'tag', outro: 'tag' };
-const JUNK = /©|\(c\)\s*\d{4}|copyright|ccli|publishing|all rights|written by|songwriters?|writer\(s\)|lyrics\b.*\b(by|video)|^https?:|^(key|capo|tempo|bpm|time)\b\s*[:=]/i;
+export const KIND = { verse: 'verse', chorus: 'chorus', refrain: 'chorus', bridge: 'bridge', tag: 'tag', ending: 'tag', outro: 'tag' };
+export const JUNK = /©|\(c\)\s*\d{4}|copyright|ccli|publishing|all rights|written by|songwriters?|writer\(s\)|lyrics\b.*\b(by|video)|^https?:|^(key|capo|tempo|bpm|time)\b\s*[:=]/i;
 
 // Lines of words, with headings and gaps noted on the line that follows them.
 export function read(text) {

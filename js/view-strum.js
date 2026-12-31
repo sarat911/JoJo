@@ -85,7 +85,7 @@ function lay(fresh = true) {
   }
   cells.forEach((c, i) => c.classList.toggle('strong', loud.includes(i) && saved.checks.loud));
   $('#strum-note').textContent = saved.checks.way && INSTRUMENTS[saved.instrument].leans[chord] === undefined
-    ? `JoJo can’t tell up from down on ${chord}. Hold D or Am for that.` : 'Turn on only what helps. One at a time is easier to follow.';
+    ? `JoJo can’t tell up from down on ${chord}. Hold ${INSTRUMENTS[saved.instrument].clearest} for that.` : 'Turn on only what helps. One at a time is easier to follow.';
   if (fresh && !run) invite();
 }
 

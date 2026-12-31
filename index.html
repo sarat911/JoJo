@@ -9,29 +9,32 @@
 <meta name="theme-color" content="#1c1330" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/besley.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=202612310517">
+<link rel="stylesheet" href="style.css?v=202612310849">
 <script type="importmap">
 { "imports": {
-  "./js/audio.js": "./js/audio.js?v=202612310517",
-  "./js/band.js": "./js/band.js?v=202612310517",
-  "./js/diagram.js": "./js/diagram.js?v=202612310517",
-  "./js/dsp.js": "./js/dsp.js?v=202612310517",
-  "./js/hand.js": "./js/hand.js?v=202612310517",
-  "./js/instruments.js": "./js/instruments.js?v=202612310517",
-  "./js/judge.js": "./js/judge.js?v=202612310517",
-  "./js/lyrics.js": "./js/lyrics.js?v=202612310517",
-  "./js/patterns.js": "./js/patterns.js?v=202612310517",
-  "./js/report.js": "./js/report.js?v=202612310517",
-  "./js/soft.js": "./js/soft.js?v=202612310517",
-  "./js/songs.js": "./js/songs.js?v=202612310517",
-  "./js/state.js": "./js/state.js?v=202612310517",
-  "./js/strum-hand.js": "./js/strum-hand.js?v=202612310517",
-  "./js/strums.js": "./js/strums.js?v=202612310517",
-  "./js/tuner.js": "./js/tuner.js?v=202612310517",
-  "./js/view-chord.js": "./js/view-chord.js?v=202612310517",
-  "./js/view-songs.js": "./js/view-songs.js?v=202612310517",
-  "./js/view-strum.js": "./js/view-strum.js?v=202612310517",
-  "./js/view-tune.js": "./js/view-tune.js?v=202612310517"
+  "./js/audio.js": "./js/audio.js?v=202612310849",
+  "./js/band.js": "./js/band.js?v=202612310849",
+  "./js/beats.js": "./js/beats.js?v=202612310849",
+  "./js/chart.js": "./js/chart.js?v=202612310849",
+  "./js/keys.js": "./js/keys.js?v=202612310849",
+  "./js/diagram.js": "./js/diagram.js?v=202612310849",
+  "./js/dsp.js": "./js/dsp.js?v=202612310849",
+  "./js/hand.js": "./js/hand.js?v=202612310849",
+  "./js/instruments.js": "./js/instruments.js?v=202612310849",
+  "./js/judge.js": "./js/judge.js?v=202612310849",
+  "./js/lyrics.js": "./js/lyrics.js?v=202612310849",
+  "./js/patterns.js": "./js/patterns.js?v=202612310849",
+  "./js/report.js": "./js/report.js?v=202612310849",
+  "./js/soft.js": "./js/soft.js?v=202612310849",
+  "./js/songs.js": "./js/songs.js?v=202612310849",
+  "./js/state.js": "./js/state.js?v=202612310849",
+  "./js/strum-hand.js": "./js/strum-hand.js?v=202612310849",
+  "./js/strums.js": "./js/strums.js?v=202612310849",
+  "./js/tuner.js": "./js/tuner.js?v=202612310849",
+  "./js/view-chord.js": "./js/view-chord.js?v=202612310849",
+  "./js/view-songs.js": "./js/view-songs.js?v=202612310849",
+  "./js/view-strum.js": "./js/view-strum.js?v=202612310849",
+  "./js/view-tune.js": "./js/view-tune.js?v=202612310849"
 } }
 </script>
 </head>
@@ -157,6 +160,19 @@
 
   <section id="view-songs" class="view songs" aria-label="Play a song with the band" hidden>
     <div id="song-list" class="panes song-list"></div>
+    <div id="song-form" class="song-form" hidden>
+      <h2 id="form-title">Add a song</h2>
+      <p>Search the web for the song’s name and the word “chords”. Copy the whole chord sheet, with the chord letters above the words, and paste it here. JoJo moves it to chords that are easy on your instrument. It stays in this browser.</p>
+      <label for="form-text">Chord sheet</label>
+      <textarea id="form-text" spellcheck="false" autocapitalize="off" wrap="off"></textarea>
+      <div class="form-row">
+        <label>Name of the song<input id="form-name" type="text" maxlength="60" autocomplete="off"></label>
+        <label>Link to the original, if you like<input id="form-link" type="url" autocomplete="off" placeholder="https://"></label>
+        <label>Beats in a bar<select id="form-beats"><option value="0">As the sheet says, or 4</option><option value="4">4</option><option value="3">3, like a waltz</option></select></label>
+      </div>
+      <p id="form-wrong" class="form-wrong" role="alert"></p>
+      <div class="row"><button id="form-go" class="main">Read the chords</button><button id="form-back">Go back</button></div>
+    </div>
     <div class="song-head">
       <h2 id="song-title"></h2>
       <p id="song-by" class="small"></p>
@@ -181,6 +197,12 @@
       <div class="row"><button id="words-go" class="main">Place the chords</button><button id="words-clear">Clear</button></div>
     </details>
     <p id="song-found" class="song-line" role="status"></p>
+    <div id="own-box" class="own-box" hidden>
+      <button id="own-tap" class="main">Tap the beats</button>
+      <button id="own-change">Change the song</button>
+      <button id="own-remove">Remove</button>
+      <span id="own-sure" class="row" hidden><b>Remove it for good?</b><button id="own-yes">Remove</button><button id="own-no">Keep it</button></span>
+    </div>
     <div id="song-sum" class="song-sum" hidden></div>
     <div class="song-tools">
       <label class="pick">Practise<select id="song-part"></select></label>
@@ -188,7 +210,10 @@
         <button role="radio" data-order="album">As recorded</button>
         <button role="radio" data-order="paste">As pasted</button>
       </div>
+      <label class="pick">Chords<select id="song-key"></select></label>
       <button id="song-move" aria-pressed="false">Move a chord</button>
+      <button id="song-beats" aria-pressed="false" hidden>Change beats</button>
+      <p id="key-note" class="small"></p>
       <p id="song-hint" class="small" aria-live="polite"></p>
     </div>
     <div id="sheet" class="sheet"></div>
@@ -196,6 +221,12 @@
       <div class="hands"><figure><figcaption>Now</figcaption><div id="hand-now"></div></figure><figure><figcaption>Next</figcaption><div id="hand-next"></div></figure></div>
       <div id="song-verdict" class="verdict"><div><p id="song-word" class="word" role="status"></p><p id="song-tip" class="tip"></p></div></div>
       <button id="song-stop" class="main">Stop</button>
+    </div>
+    <div id="tap-bar" class="tap-bar" hidden>
+      <p class="tap-says" role="status"><b id="tap-next"></b> <span id="tap-tip"></span></p>
+      <button id="tap" class="main">Tap</button>
+      <button id="tap-again">This part again</button>
+      <button id="tap-done">Finish</button>
     </div>
   </section>
 
@@ -215,6 +246,6 @@
   <pre id="report-text" tabindex="0"></pre>
 </details>
 
-<script type="module" src="js/app.js?v=202612310517"></script>
+<script type="module" src="js/app.js?v=202612310849"></script>
 </body>
 </html>

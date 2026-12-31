@@ -1,7 +1,7 @@
 // Made-up string sounds, so the tests need no recordings. Run with: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ChordEar, OnsetFinder, StringEar, median, midiToHz, struckNear, strumLevel, strumWay } from '../js/dsp.js';
+import { ChordEar, OnsetFinder, StringEar, median, midiToHz, struckNear, strumLevel, strumWay, triad } from '../js/dsp.js';
 import { INSTRUMENTS, chordNotes } from '../js/instruments.js';
 import { hearChord } from '../js/judge.js';
 import { SONGS, layOut, near, plainParts } from '../js/songs.js';
@@ -107,6 +107,9 @@ for (const name of Object.keys(INSTRUMENTS)) {
   test(`${name}: a finger that isn't pressing is missed, and named`, () => {
     for (const shape of [null, HOLLOW]) for (const want of set) chords[want].frets.forEach((fret, i) => {
       if (fret < 1) return;
+      // E minor on the ukulele is still E minor with string 2 open: the same three notes are there.
+      const left = new Set(chordNotes(name, want).map((m, k) => (k === i ? strings[i].midi : m)).filter(m => m !== null).map(m => m % 12));
+      if (triad(want).pcs.length === left.size && triad(want).pcs.every(p => left.has(p))) return;
       const got = hearChord(listen(chordNotes(name, want).map((m, k) => (k === i ? strings[i].midi : m)), shape), name, want);
       assert.equal(got.verdict, 'nearly', `${want} without string ${strings[i].number}`);
       assert.match(got.tip, new RegExp(`^String ${strings[i].number} is ringing open`), want);
@@ -218,4 +221,66 @@ test('a pattern run matches strums to strokes, and knows a gap from a miss', () 
   assert.deepEqual(run.missedBy(3.4), [5, 6]);
   assert.deepEqual([0, 2, 3, 5, 6, 7].map(k => run.way(k)), ['down', 'down', 'up', 'up', 'down', 'up']);
   assert.equal(run.hit(4.01).k, 8);
+});
+
+// ---------- Chord sheets people paste, and beats from taps ----------
+
+import { chordIn, readChart } from '../js/chart.js';
+import { countBeats, fromTaps, seqOf, whole, withBeats } from '../js/beats.js';
+import { keysFor, move, standIn } from '../js/keys.js';
+const look = p => p.lines.map(l => l.words + ':' + l.on.map(([c, b, w]) => `${c}${b}@${w}`).join(','));
+
+test('chord names come down to major or minor', () => {
+  for (const [text, name] of Object.entries({ 'Bm7/A': 'Bm', Bbmaj7: 'A#', 'F#m7b5': 'F#m', 'G/B': 'G', Csus4: 'C', 'C(add9)': 'C', A2: 'A', '(G)': 'G', E7sus4: 'E', 'D/F#': 'D' })) assert.equal(chordIn(text), name, text);
+  for (const word of ['Go', 'Be', 'Add', 'Dad', 'Am-I', 'Grace']) assert.equal(chordIn(word), null, word);
+});
+test('a chord sheet with chords above the words', () => {
+  const { title, tempo, parts, borrowed } = readChart('Morning Song Chords by Somebody\nCapo: 1st fret\nTempo: 72\n\n[Intro]\nG  C/G  G  C/G\n\n[Verse 1]\nG              D/F#      Em7\none two three four five six seven\nC                         G\none two three four\nfive six seven\n\n[Chorus x2]\n         C          G\none two three four five\n\n[Verse 2]\none two three four five six seven\none two three four\n\n[Chorus]\n\n[Bridge]\n| Am / / / | F / G / | C | % |\nalpha beta gamma\n');
+  assert.deepEqual([title, tempo], ['Morning Song', 72]);
+  assert.equal(parts.map(p => p.name).join(), 'Intro,Verse 1,Chorus,Chorus,Verse 2,Chorus,Bridge');
+  assert.deepEqual(look(parts[1]), ['7:G4@1,D4@4,Em4@6', '4:C4@1,G4@5', '3:']);
+  assert.deepEqual(look(parts[4]), ['7:G4@1,D4@4,Em4@6', '4:C4@1,G4@5']);
+  assert.deepEqual(borrowed, [['Verse 2', 'Verse 1']]);
+  assert.deepEqual(look(parts[6]), ['3:Am4@1,F2@3,G2@4,C8@4']);
+});
+test('chords inside the words, and rows broken at every chord', () => {
+  const a = readChart('{title: Pro}\n{soc}\n[C]one two [F]three fo[G]ur\n{eoc}\nOutro: C F C (x2)');
+  assert.deepEqual([a.title, look(a.parts[0]), look(a.parts[1])], ['Pro', ['4:C4@1,F4@3,G4@4'], ['0:C4@1,F4@1,C4@1,C4@1,F4@1,C4@1']]);
+  const b = readChart('Verse 1\nC\nAlpha beta\nF\none two\nthree\nC\nRed five six\nG\nseven eight\nAm\nnine ten\nF\nSun blue green\nC\nblack');
+  assert.deepEqual(look(b.parts[0]), ['5:C4@1,F4@3', '7:C4@1,G4@4,Am4@6', '4:F4@1,C4@4']);
+  assert.equal(readChart('only words here\nand here too').chords, 0);
+});
+test('a song moves to chords JoJo teaches', () => {
+  assert.equal(move('A', 3), 'C');
+  assert.equal(move('F#m', 3), 'Am');
+  assert.equal(standIn('guitar', 'Bm'), 'D');
+  for (const [counts, on, want] of [[{ A: 5, E: 3, 'F#m': 2, D: 5 }, 'ukulele', 'C,G,Am,F'], [{ 'G#': 5, 'D#': 3, Fm: 2, 'C#': 5 }, 'guitar', 'G,D,Em,C'], [{ B: 5, 'F#': 3, 'G#m': 2, E: 5, 'D#m': 1 }, 'ukulele', 'C,G,Am,F,Em']]) {
+    const [best] = keysFor(counts, on);
+    assert.deepEqual([best.chords.join(), best.miss.length], [want, 0]);
+  }
+});
+test('taps at the chord changes give the tempo and the beats', () => {
+  for (const [bpm, per, beats] of [[72, 4, [8, 4, 4, 4, 4, 2, 2, 4]], [63, 4, [4, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 4]], [68, 4, [4, 4, 2, 2, 4, 4, 4]], [84, 3, [6, 3, 3, 6, 6]], [120, 4, [4, 4, 4, 4, 8, 4]]]) for (let k = 0; k < 20; k++) {
+    let t = 10; const taps = [t + (rand() - 0.5) * 0.12, ...beats.map(b => (t += b * 60 / bpm) + (rand() - 0.5) * 0.12)];
+    const got = countBeats(taps.slice(1).map((x, i) => x - taps[i]), per, bpm > 100 ? bpm : 0);
+    assert.deepEqual(got.beats, beats, `${bpm}: ${got.bpm} ${got.beats}`);
+    assert.ok(Math.abs(got.bpm - bpm) <= 2, `${got.bpm} for ${bpm}`);
+  }
+  assert.deepEqual(whole([4, 4, 3], 4), [4, 4, 4]);
+  assert.deepEqual(whole([4, 4, 5], 4), [4, 4, 4]);
+  const { parts } = readChart('[Verse 1]\nC F G\n[Chorus]\nAm G\n[Verse 2]\nC F G'), at = [0, 2, 4, 8, 12, 16].map(b => b * 60 / 70);
+  const { set } = fromTaps(parts, [{ first: 0, taps: at }], 4, 70), done = withBeats(parts, set, 4);
+  assert.deepEqual(set[seqOf(parts[0])], [2, 2, 4]);
+  assert.deepEqual(look(done[2]), ['0:C2@1,F2@1,G4@1']);
+});
+test('Goodness of God and Cornerstone keep time with their recordings', () => {
+  const start = (song, parts, name) => { const s = layOut(song, parts, 'ukulele').sections; return s.find(x => x.name === name).from * 60 / song.tempo; };
+  const good = SONGS.find(s => s.id === 'goodness-of-god'), a = good.album(plainParts(good));
+  // Seconds in the live recording at which each part is first sung, less verse 1.
+  for (const [name, sung] of [['Chorus 1', 30.4], ['Verse 2', 59.1], ['Chorus 2', 92.5], ['Bridge 1', 122.5], ['Bridge 2', 153.8], ['Chorus 3', 188], ['Ending', 253]]) {
+    const off = start(good, a, name) - start(good, a, 'Verse 1') - sung;
+    assert.ok(Math.abs(off) < 3, `${name}: ${off.toFixed(1)}`);
+  }
+  const stone = SONGS.find(s => s.id === 'cornerstone'), p = plainParts(stone);
+  assert.ok(Math.abs(start(stone, p, 'Chorus 1') - 28.05) < 1.5);
 });

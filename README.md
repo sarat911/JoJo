@@ -28,6 +28,9 @@ Then open http://localhost:8000 in Chrome.
 | `js/instruments.js` | Strings and chord shapes |
 | `js/songs.js` | Songs: the chords, how long each lasts and which word it lands on |
 | `js/lyrics.js` | Finds the verses, choruses and bridge in pasted words |
+| `js/chart.js` | Reads a chord sheet someone pastes for a song of their own |
+| `js/beats.js` | Turns taps at the chord changes into a tempo and beats |
+| `js/keys.js` | Moves a song to chords JoJo teaches |
 | `js/band.js` | The band: drums, bass, piano and pads |
 | `js/audio.js` | Mic, click, plucked-string sound, delay measurement |
 | `js/hand.js`, `js/strum-hand.js` | The 3D hands: one moves between chord shapes, one strums |
@@ -36,7 +39,7 @@ Then open http://localhost:8000 in Chrome.
 
 `npm test` checks the listening against made-up string sounds. `node tools/stamp.mjs` before a push makes phones load the new version at once.
 
-The words of songs still in copyright are not in this repository, and must not be added. People paste their own, and those stay in their browser.
+The words of songs still in copyright are not in this repository, and must not be added. People paste their own words and chord sheets, and those stay in their browser.
 
 Sound never leaves the device. Settings and results are kept in the browser's own storage.
 

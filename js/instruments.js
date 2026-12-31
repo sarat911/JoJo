@@ -20,15 +20,20 @@ export const INSTRUMENTS = {
       D: { frets: [-1, -1, 0, 2, 3, 2], fingers: [0, 0, 0, 1, 3, 2] },
       Em: { frets: [0, 2, 2, 0, 0, 0], fingers: [0, 2, 3, 0, 0, 0] },
       Am: { frets: [-1, 0, 2, 2, 1, 0], fingers: [0, 0, 2, 3, 1, 0] },
+      A: { frets: [-1, 0, 2, 2, 2, 0], fingers: [0, 0, 1, 2, 3, 0] },
+      E: { frets: [0, 2, 2, 1, 0, 0], fingers: [0, 2, 3, 1, 0, 0] },
+      Dm: { frets: [-1, -1, 0, 2, 3, 1], fingers: [0, 0, 0, 2, 3, 1] },
     },
-    set: ['G', 'C', 'D', 'Em', 'Am'],
-    // How far each chord leans when up and down are told apart, in ms a string (see strumWay). On G they can't be.
-    leans: { C: 3.3, D: 1.5, Em: 3.2, Am: 2.8 },
+    set: ['G', 'C', 'D', 'Em', 'Am', 'A', 'E', 'Dm'],
+    // How far each chord leans when up and down are told apart, in ms a string (see strumWay). On G and E they can't be.
+    leans: { C: 3.3, D: 1.5, Em: 3.2, Am: 2.8, A: 4.7, Dm: 0.6 },
+    clearest: 'D or Am',
     strumChord: 'Em',
     // Four bars each, for the Chord screen.
     loops: [
       ['Easiest', 'Em Am Em Am'], ['One finger moves', 'Am C Am C'], ['Ring finger glides', 'G D G D'], ['Hardest', 'C G C G'],
       ['Song loop', 'G D Em C'], ['Song loop', 'C G Am Em'], ['Song loop', 'Am C G D'],
+      ['With A', 'D A D A'], ['With A', 'D A Em G'], ['With E', 'Am E Am E'], ['With D minor', 'Am Dm Am Dm'],
     ],
   },
   ukulele: {
@@ -45,13 +50,19 @@ export const INSTRUMENTS = {
       F: { frets: [2, 0, 1, 0], fingers: [2, 0, 1, 0] },
       G: { frets: [0, 2, 3, 2], fingers: [0, 1, 3, 2] },
       Am: { frets: [2, 0, 0, 0], fingers: [2, 0, 0, 0] },
+      Em: { frets: [0, 4, 3, 2], fingers: [0, 3, 2, 1] },
+      Dm: { frets: [2, 2, 1, 0], fingers: [2, 3, 1, 0] },
+      D: { frets: [2, 2, 2, 0], fingers: [1, 2, 3, 0] },
+      A: { frets: [2, 1, 0, 0], fingers: [2, 1, 0, 0] },
     },
-    set: ['C', 'F', 'G', 'Am'],
-    leans: { C: 1.5, F: -3.5, G: 0, Am: -4.8 },
+    set: ['C', 'F', 'G', 'Am', 'Em', 'Dm', 'D', 'A'],
+    leans: { C: 1.5, F: -3.5, G: 0, Am: -4.8, Em: 1, D: -3.4, A: -5.7 },
+    clearest: 'G or Em',
     strumChord: 'C',
     loops: [
       ['Easiest', 'Am F Am F'], ['One finger each', 'C Am C Am'], ['Hardest', 'C G C G'],
       ['Song loop', 'C G Am F'], ['Song loop', 'C Am F G'], ['Song loop', 'F C G C'],
+      ['G and F', 'G F G F'], ['With E minor', 'Am Em Am Em'], ['With E minor', 'C Em F G'], ['With D minor', 'F Dm F Dm'], ['With D minor', 'C Am Dm G'], ['With D', 'G D G D'], ['With D', 'G D Em C'],
     ],
   },
 };

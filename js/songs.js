@@ -1,6 +1,9 @@
-// Songs. Each sung line lists its chords as [name, beats, word it lands on], written in C.
+// Songs. Each sung line lists its chords as [name, beats, word it lands on], written in C. One word past the end
+// means after the last word.
 // `words` is how many words published charts have on that line. The words of songs still in copyright are not
 // here: people paste their own, and those stay in their browser. Old hymns bring their words along in `text`.
+
+import { count, keysFor, move, standIn } from './keys.js';
 
 const L = (words, ...on) => ({ words, on });
 
@@ -27,6 +30,36 @@ function album(parts) {
   ];
 }
 
+// ---------- Goodness of God ----------
+
+// A quick passing G on the way to A minor is left out: it lasts one beat.
+const sing = L(8, ['F', 2, 3], ['G', 2, 6], ['C', 4, 8]);
+const good1 = [L(4, ['C', 4, 4]), L(6, ['F', 2, 3], ['C', 2, 5]), L(9, ['G', 2, 1], ['Am', 2, 3], ['F', 2, 6], ['G', 2, 9]), L(7, ['Am', 2, 6], ['F', 2, 8]), L(5, ['C', 2, 5], ['Am', 2, 6]), sing];
+const good2 = [L(4, ['C', 4, 4]), L(7, ['F', 2, 3], ['C', 2, 7]), L(9, ['G', 2, 2], ['Am', 2, 3], ['F', 2, 6], ['G', 2, 9]), L(6, ['Am', 2, 6], ['F', 2, 7]), L(6, ['C', 2, 6], ['Am', 2, 7]), sing];
+const goodChorus = [L(8, ['F', 4, 2], ['C', 4, 8]), L(10, ['F', 4, 2], ['C', 2, 8], ['G', 2, 10]), L(7, ['F', 4, 1], ['C', 2, 7], ['Am', 2, 8]), sing];
+const after = L(9, ['C', 2, 1], ['F', 2, 4], ['G', 2, 7], ['C', 2, 9]);
+const goodBridge = [after, after, L(8, ['C', 2, 3], ['F', 2, 7]), L(4, ['G', 2, 2], ['Am', 2, 4]), after];
+// Intro, verse, chorus, verse, chorus, bridge twice, chorus twice, and the last line once more.
+function goodAlbum(parts) {
+  const of = k => parts.filter(p => p.kind === k), [v1, v2] = of('verse'), ch = of('chorus'), br = of('bridge');
+  if (!v1 || !v2 || !ch.length || !br.length) return null;
+  const cut = (p, a, b, more = {}) => ({ ...p, lines: p.lines.slice(a, b), words: p.words && p.words.slice(a, b), row: a, ...more });
+  const alone = (kind, ...on) => ({ kind, words: null, lines: [L(0, ...on.map(([c, n]) => [c, n, 1]))] }), c = i => cut(ch[i] || ch.at(-1), 0, 4), b = i => cut(br[i] || br[0], 0, 5);
+  return [alone('intro', ['C', 4], ['F', 4], ['C', 4], ['F', 4]), v1, c(0), v2, c(1), b(0), b(1), alone('gap', ['C', 4]), c(2), alone('gap', ['C', 4]), c(3), cut(c(3), 3, 4, { kind: 'tag', row: 3 })];
+}
+
+// ---------- Cornerstone ----------
+
+// The verses are a hymn from 1834, so their words can be here. The chorus is new.
+const stone = (words, on1, on2, on3, on4, last = 4) => [L(words[0], ['C', 8, on1]), L(words[1], ['F', 4, on2[0]], ['G', 4, on2[1]]), L(words[2], ['Am', 4, on3[0]], ['Em', 4, on3[1]]), L(words[3], ['F', 2, on4[0]], ['G', 2, on4[1]], ['C', last, on4[2]])];
+const stone1 = stone([7, 5, 7, 6], 2, [2, 5], [2, 7], [2, 3, 6]), stone2 = stone([7, 6, 6, 6], 2, [2, 6], [2, 6], [2, 3, 6]), stone3 = stone([7, 8, 5, 6], 2, [2, 8], [1, 5], [1, 3, 6]);
+const stoneChorus = [L(3, ['C', 2, 1], ['F', 2, 2], ['Am', 2, 3], ['G', 2, 3]), L(7, ['C', 2, 1], ['F', 2, 3], ['Am', 2, 4], ['G', 2, 7]), L(9, ['C', 2, 1], ['F', 2, 3], ['Am', 2, 4], ['G', 6, 6], ['C', 4, 9])];
+const mote = [
+  ['My hope is built on nothing less', 'than Jesus’ blood and righteousness;', 'I dare not trust the sweetest frame,', 'but wholly lean on Jesus’ name.'],
+  ['When darkness seems to hide His face,', 'I rest on His unchanging grace;', 'in every high and stormy gale', 'my anchor holds within the veil.'],
+  ['When He shall come with trumpet sound,', 'O may I then in Him be found,', 'dressed in His righteousness alone,', 'faultless to stand before the throne.'],
+].map(v => v.map(l => l.split(' ')));
+
 // ---------- Amazing Grace ----------
 
 const hymn = (first, name, level, rows) => ({ kind: 'verse', name, level, src: first, words: rows.map(r => r[0].split(' ')), lines: rows.map(([t, ...on]) => L(t.split(' ').length, ...on)) });
@@ -52,20 +85,34 @@ export const SONGS = [
     shapes: { verse: [verse1, verse2], chorus: [chorus, [...chorus, ...close]], bridge: [bridge, bridge.slice(0, 6), bridge.slice(6)], tag: [close, [...close, ...close]] },
     plain: [['verse', 0], ['chorus', 0], ['verse', 1], ['chorus', 1], ['bridge', 0], ['chorus', 0]],
   },
+  {
+    id: 'goodness-of-god', title: 'Goodness of God', by: 'Words and music: Ed Cash, Ben Fielding, Jason Ingram, Brian Johnson and Jenn Johnson. Recorded by Bethel Music.',
+    link: 'https://www.youtube.com/results?search_query=Goodness+of+God+Bethel+Music+Jenn+Johnson+live', tempo: 63, beats: 4, album: goodAlbum,
+    shapes: { verse: [good1, good2], chorus: [goodChorus, [...goodChorus, sing]], bridge: [goodBridge, [after, after], [after]], tag: [[sing], [sing, sing]] },
+    plain: [['verse', 0], ['chorus', 0], ['verse', 1], ['chorus', 0], ['bridge', 0], ['chorus', 0]],
+  },
+  {
+    id: 'cornerstone', title: 'Cornerstone', by: 'Verses: Edward Mote, 1834. Chorus and music: Eric Liljero, Jonas Myrin, Reuben Morgan and William Bradbury. Recorded by Hillsong Worship.',
+    link: 'https://www.youtube.com/results?search_query=Cornerstone+Hillsong+Worship+live', tempo: 72, beats: 4,
+    shapes: { verse: [stone1, stone2, stone3, [...stone2, stone2[3]]], chorus: [stoneChorus], tag: [stoneChorus.slice(2)] },
+    plain: [['verse', 0, mote[0]], ['chorus', 0], ['verse', 1, mote[1]], ['chorus', 0], ['verse', 2, mote[2]], ['chorus', 0]],
+  },
   { id: 'amazing-grace', title: 'Amazing Grace', by: 'Words: John Newton, 1779.', tempo: 70, beats: 3, parts: grace },
 ];
 export const NAMES = { verse: 'Verse', chorus: 'Chorus', bridge: 'Bridge', tag: 'Ending' };
 const QUIET = { intro: 'Intro', gap: 'Break', inst: 'Instrumental' };
 
-// The ukulele plays in C. The guitar plays the same songs in G, which has no F to hold.
-const GUITAR = { C: 'G', G: 'D', Am: 'Em', F: 'C' };
-export const chordOn = (instrument, c) => (instrument === 'guitar' ? GUITAR[c] : c);
+// The keys a song can be played in, best first. Songs here are written in C: the ukulele stays there, and the
+// guitar moves to G, which has no F to hold.
+export const keysOf = (parts, instrument) => keysFor(count(parts), instrument);
+export const HOME = { ukulele: 0, guitar: 7 };
 
 // The parts of a song before any words are pasted.
-export const plainParts = song => song.parts || song.plain.map(([kind, v], src) => ({ kind, lines: song.shapes[kind][v], words: null, src }));
+export const plainParts = song => song.parts || song.plain.map(([kind, v, words = null], src) => ({ kind, lines: song.shapes[kind][v], words, src }));
 
 // Puts the parts one after the other: where each one and each chord starts, in beats, and the bars for the band.
-export function layOut(song, parts, instrument) {
+// by: how many frets up from the written key. chord is what you play, real is what the band plays.
+export function layOut(song, parts, instrument, by = HOME[instrument]) {
   const { beats } = song, slots = [], sections = [], bars = [], seen = {}, many = {};
   parts.forEach(p => { if (!p.name) many[p.kind] = (many[p.kind] || 0) + 1; });
   const lastChorus = parts.map(p => p.kind).lastIndexOf('chorus');
@@ -74,13 +121,13 @@ export function layOut(song, parts, instrument) {
     const nth = seen[p.kind] = (seen[p.kind] || 0) + 1, from = at, first = bars.length;
     let room = 0;
     p.lines.forEach((l, line) => l.on.forEach(([c, long], i) => {
-      const chord = chordOn(instrument, c);
-      slots.push({ at, long, chord, part: k, line, i });
+      const real = move(c, by), chord = standIn(instrument, real);
+      slots.push({ at, long, chord, real, part: k, line, i });
       at += long;
       for (let left = long; left > 0;) {
         if (!room) { bars.push({ beats, chords: [] }); room = beats; }
         const take = Math.min(room, left);
-        bars.at(-1).chords.push([chord, take]); room -= take; left -= take;
+        bars.at(-1).chords.push([real, take]); room -= take; left -= take;
       }
     }));
     const n = bars.length - first;

@@ -1,28 +1,40 @@
 // Songs: JoJo's band plays, the words roll by with their chords, and every chord you strum turns green, amber or red.
 
 import { Band, STRUMS, fetchSounds, loadSounds } from './band.js';
+import { fromTaps, seqOf, withBeats } from './beats.js';
+import { readChart } from './chart.js';
 import { chordSvg } from './diagram.js';
 import { stringShare } from './dsp.js';
 import { INSTRUMENTS, chordNotes } from './instruments.js';
 import { hearChord, inShort } from './judge.js';
 import { mapSong, shapeAs } from './lyrics.js';
-import { NAMES, SONGS, layOut, near, plainParts } from './songs.js';
+import { NAMES, SONGS, keysOf, layOut, near, plainParts } from './songs.js';
 import { $, delay, ear, make, note, save, saved, state, tint } from './state.js';
 import { StrumWatch } from './strums.js';
 import { practise } from './view-chord.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const GOT = { right: 'Right', nearly: 'Nearly', wrong: 'Not yet', none: 'Not heard' }, SIGN = { right: '✓', nearly: '~', wrong: '✕', none: '–' };
-let song, parts, plan, boxes = [], who = 'you', run = null, starting = false, edit = false, pick = null;
+let song, parts, plan, boxes = [], who = 'you', run = null, starting = false, edit = '', pick = null, tap = null, changing = null;
 
 const mine = () => (saved.songs[song.id] ??= { text: '', kinds: {}, move: {}, order: 'album' });
+// A song someone added: its chord sheet is read again each time, so a better reader helps old songs too.
+function ownSong(rec) {
+  const chart = readChart(rec.text, { beats: rec.beats });
+  return { id: rec.id, title: rec.title, by: 'Your own song. It stays in this browser.', link: rec.link, tempo: rec.tempo, beats: rec.beats, own: rec, chart };
+}
+const allSongs = () => [...SONGS, ...saved.mySongs];
+function list() {
+  const add = make('button', { textContent: 'Add a song', className: 'add', ariaPressed: String(!$('#song-form').hidden) });
+  add.onclick = () => form();
+  $('#song-list').replaceChildren(...allSongs().map(s => {
+    const b = make('button', { textContent: s.title, ariaPressed: String($('#song-form').hidden && s.id === song?.id) });
+    b.onclick = () => { if (s.id !== song.id || !$('#song-form').hidden) open(s); };
+    return b;
+  }), add);
+}
 
 export function mountSongs() {
-  $('#song-list').replaceChildren(...SONGS.map(s => {
-    const b = make('button', { textContent: s.title });
-    b.onclick = () => { if (s !== song) open(s); };
-    return b;
-  }));
   $('#song-go').onclick = () => start(0);
   $('#song-stop').onclick = () => stopSong(true);
   radio('strummer2', v => { who = v; }, () => who);
@@ -31,7 +43,20 @@ export function mountSongs() {
   $('#words-go').onclick = take;
   $('#words').onpaste = () => setTimeout(take);
   $('#words-clear').onclick = () => { $('#words').value = ''; take(); $('#words-box').open = true; };
-  $('#song-move').onclick = () => { edit = !edit; pick = null; tools(); };
+  $('#song-move').onclick = () => turnOn('move');
+  $('#song-beats').onclick = () => turnOn('beats');
+  $('#song-key').onchange = e => { (mine().by ??= {})[saved.instrument] = +e.target.value; save(); map(); };
+  $('#form-go').onclick = keep;
+  $('#form-back').onclick = () => open(allSongs().find(s => s.id === song.id) || SONGS[0]);
+  $('#own-change').onclick = () => form(song.own);
+  $('#own-remove').onclick = () => { $('#own-sure').hidden = false; $('#own-remove').hidden = true; $('#own-no').focus(); };
+  $('#own-no').onclick = () => { $('#own-sure').hidden = true; $('#own-remove').hidden = false; };
+  $('#own-yes').onclick = () => { saved.mySongs = saved.mySongs.filter(s => s.id !== song.id); delete saved.songs[song.id]; delete saved.tempos[song.id]; open(SONGS[0]); };
+  $('#own-tap').onclick = startTap;
+  $('#tap').onpointerdown = e => { e.preventDefault(); onTap(); };
+  $('#tap').onclick = e => { if (!e.detail) onTap(); };          // from the keyboard
+  $('#tap-again').onclick = tapAgain;
+  $('#tap-done').onclick = () => endTap(true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopSong(); });
 }
 // A small row of either-or buttons: data-<name>="value"
@@ -42,24 +67,30 @@ function radio(name, set, get) {
   all.forEach(b => { b.onclick = () => { set(val(b)); show(); }; });
   radios[name] = show;
 }
-export function resetSongs() { stopSong(); open(SONGS.find(s => s.id === saved.song) || SONGS[0]); }
+export function resetSongs() { stopSong(); open(allSongs().find(s => s.id === saved.song) || SONGS[0]); }
 export function openSongs() { fetchSounds().catch(() => {}); about(); if (run && ear.on && !run.watch) listen(); }
 
 function open(next) {
   stopSong();
-  song = next;
+  song = next.text ? ownSong(next) : next;
+  $('#song-form').hidden = true;
+  $('#view-songs').classList.remove('adding');
   saved.song = song.id;
   saved.songBpm = saved.tempos[song.id] || song.tempo;
   save();
-  [...$('#song-list').children].forEach((b, i) => { b.ariaPressed = String(SONGS[i] === song); });
+  list();
   $('#song-title').textContent = song.title;
   $('#song-by').replaceChildren(song.by, ...(song.link ? [' ', make('a', { href: song.link, target: '_blank', rel: 'noopener', textContent: 'Hear the original' })] : []));
   $('#song-bpm').textContent = saved.songBpm;
   $('#song-sum').hidden = true;
   $('#words').value = mine().text;
-  $('#words-box').hidden = $('#order-box').hidden = !song.shapes;
+  $('#words-box').hidden = !song.shapes;
+  $('#order-box').hidden = !song.album;
+  $('#own-box').hidden = !song.own;
+  $('#own-sure').hidden = true;
+  $('#own-remove').hidden = false;
   $('#words-box').open = !!song.shapes && !mine().text;
-  edit = false;
+  edit = '';
   radios.strummer2(); radios.out(); radios.order();
   map();
 }
@@ -67,41 +98,47 @@ function open(next) {
 // ---------- Words and chords ----------
 
 function take() {
-  saved.songs[song.id] = { text: $('#words').value, kinds: {}, move: {}, order: mine().order };
+  saved.songs[song.id] = { ...mine(), text: $('#words').value, kinds: {}, move: {} };
   save();
   map();
   if (parts.some(p => p.words)) { $('#words-box').open = false; $('#song-found').scrollIntoView({ block: 'center' }); }
 }
 function map() {
   let say = '';
-  parts = plainParts(song);
-  const { text, kinds, order } = mine();
+  parts = song.own ? withBeats(song.chart.parts, song.own.set, song.beats) : plainParts(song);
+  const { text, kinds, order, by } = mine();
   if (song.shapes && text.trim()) {
     const got = mapSong(text, song.shapes);
     if (got.sections.length) {
       parts = got.sections.map((s, i) => ({ ...((kinds[i] && shapeAs(song.shapes, kinds[i], s.words.flat())) || s), src: i }));
       say = `Chords placed on ${parts.length} parts.` + (got.left ? ` ${got.left} line${got.left > 1 ? 's' : ''} didn’t fit this song and ${got.left > 1 ? 'were' : 'was'} left out.` : '')
-        + (order === 'album' ? '' : ' If a part has the wrong name, change it beside its heading.');
+        + (song.album && order === 'album' ? '' : ' If a part has the wrong name, change it beside its heading.');
     } else say = 'These words don’t look like this song. Paste the full lyrics, with each sung line on its own row if you can.';
   }
   if (song.album && order === 'album') {
     const full = song.album(parts);
     if (full) parts = full; else say += ' The recorded order needs both verses, a chorus and the whole bridge, so this is the order you pasted.';
   }
+  if (song.own) say = ownSays();
   $('#song-found').textContent = say;
-  plan = layOut(song, parts, saved.instrument);
+  // The key: where the chords are ones JoJo teaches, easiest first.
+  const keys = keysOf(parts, saved.instrument), key = keys.find(k => k.by === by?.[saved.instrument]) || keys[0];
+  $('#song-key').replaceChildren(...keys.map(k => make('option', { value: k.by, selected: k === key, textContent: k.chords.join(', ') + (song.own && !k.by && keys.length > 1 ? ' (as pasted)' : '') })));
+  plan = layOut(song, parts, saved.instrument, key.by);
+  const stand = [...new Map(plan.slots.filter(s => s.real !== s.chord).map(s => [s.real, s.chord]))];
+  $('#key-note').textContent = stand.map(([real, c]) => `Play ${c} where it says “for ${real}”: JoJo doesn’t teach ${real} yet, and ${c} fits over it.`).join(' ');
   $('#song-part').replaceChildren(make('option', { value: -1, textContent: 'The whole song' }), ...plan.sections.map((s, i) => make('option', { value: i, textContent: s.name + ', round and round' })));
   sheet();
 }
 
 function sheet() {
-  const { move, kinds } = mine();
+  const { move, kinds } = mine(), beatsOn = edit === 'beats';
   boxes = [];
   let n = 0;
   $('#sheet').replaceChildren(...parts.map((p, k) => {
     const head = make('button', { textContent: plan.sections[k].name }), top = make('div', { className: 'part-head' }, head);
     head.onclick = () => start(plan.sections[k].from);
-    if (song.shapes && p.words && mine().order !== 'album') {
+    if (song.shapes && p.words && mine().text.trim() && !(song.album && mine().order === 'album')) {
       const all = p.words.flat(), sel = make('select', { ariaLabel: `What ${plan.sections[k].name} is` }, ...Object.entries(NAMES).map(([v, t]) => make('option', { value: v, textContent: t, selected: v === p.kind, disabled: v !== p.kind && !shapeAs(song.shapes, v, all) })));
       sel.onchange = () => { kinds[p.src] = sel.value; for (const m in move) if (m.startsWith(p.src + '-')) delete move[m]; save(); map(); };
       top.append(sel);
@@ -110,33 +147,52 @@ function sheet() {
       const id = p.src + '-' + ((p.row || 0) + r), words = p.words ? p.words[r] : [], count = words.length, row = make('div', { className: 'line' });
       // Where each chord lands. If this line has another number of words than the charts, keep the same place along it.
       let min = 0;
-      const land = l.on.map(([, , w], i) => (min = Math.max(min, Math.min(count, move[id]?.[i] ?? (count === l.words || l.words < 2 ? w : Math.round(1 + (w - 1) * (count - 1) / (l.words - 1)))))));
+      const land = l.on.map(([, , w], i) => (min = Math.max(min, Math.min(count + 1, move[id]?.[i] ?? (w > l.words ? count + 1 : count === l.words || l.words < 2 ? Math.min(w, count) : Math.round(1 + (w - 1) * (count - 1) / (l.words - 1)))))));
       const say = (from, to) => make('p', {}, ...words.slice(from, to).flatMap((w, i) => { const x = make('span', { textContent: w }); x.onclick = () => drop(id, land, from + i + 1); return [x, ' ']; }));
       let pre = null;
+      if (!l.on.length) {                      // a whole line sung while the chord before still holds
+        row.append(pre = make('div', { className: 'k pre' }, make('small', { textContent: n ? `still ${plan.slots[n - 1].chord}` : '\u00a0' }), say(0, count)));
+        if (n) (boxes[n - 1].tail ??= []).push(row);
+        return row;
+      }
       if (count && land[0] > 1) row.append(pre = make('div', { className: 'k pre' }, make('small', { textContent: n ? `still ${plan.slots[n - 1].chord}` : '\u00a0' }), say(0, land[0] - 1)));   // sung while the chord before still holds
       l.on.forEach(([, long], i) => {
-        const s = n++, name = make('button', {}, make('b', { textContent: plan.slots[s].chord }), make('span', { className: 'got' }));
+        const s = n++, { chord, real, part } = plan.slots[s], name = make('button', {}, make('b', { textContent: chord }), ...(real === chord ? [] : [make('small', { textContent: `for ${real}` })]), make('span', { className: 'got' }));
         const dots = make('i', { ariaHidden: 'true' }, ...Array.from({ length: long }, (_, d) => make('u', { className: d % song.beats ? '' : 'one' }))), box = make('div', { className: 'k' }, name);
         if (count) box.append(say(land[i] - 1, i + 1 < land.length ? land[i + 1] - 1 : count));
         box.append(dots);
+        if (beatsOn) {
+          const less = make('button', { textContent: '−', ariaLabel: `Fewer beats on this ${chord}` }), more = make('button', { textContent: '+', ariaLabel: `More beats on this ${chord}` });
+          less.onclick = () => lengthen(part, s, -1); more.onclick = () => lengthen(part, s, 1);
+          box.append(make('div', { className: 'beat-step' }, less, make('span', { textContent: long }), more));
+        }
         row.append(box);
-        name.onclick = () => (edit ? count && choose(id, i, name) : start(plan.slots[s].at));
-        boxes.push({ box, row, name, dots: [...dots.children], pre: i ? null : pre });
+        name.onclick = () => (edit === 'move' ? count && choose(id, i, name) : start(plan.slots[s].at));
+        boxes.push({ box, row, name, dots: [...dots.children], pre: i ? null : pre, word: words[land[i] - 1] || '' });
       });
       return row;
     }));
   }));
   tools();
 }
+function turnOn(what) {
+  edit = edit === what ? '' : what;
+  pick = null;
+  sheet();
+}
 function tools() {
-  const words = !!song.shapes && parts.some(p => p.words);
-  if (!words) edit = false;
-  $('#song-move').hidden = !words;
-  $('#song-move').ariaPressed = String(edit);
-  $('#song-move').textContent = edit ? 'Finish moving' : 'Move a chord';
-  $('#sheet').classList.toggle('edit', edit);
+  const words = (song.shapes || song.own) && parts.some(p => p.words?.some(w => w.length));
+  if (!words && edit === 'move') edit = '';
+  $('#song-move').hidden = !words || edit === 'beats';
+  $('#song-move').ariaPressed = String(edit === 'move');
+  $('#song-move').textContent = edit === 'move' ? 'Finish moving' : 'Move a chord';
+  $('#song-beats').hidden = !song.own || edit === 'move';
+  $('#song-beats').ariaPressed = String(edit === 'beats');
+  $('#song-beats').textContent = edit === 'beats' ? 'Finish beats' : 'Change beats';
+  $('#sheet').classList.toggle('edit', edit === 'move');
   document.querySelector('#sheet .pick-me')?.classList.remove('pick-me');
-  $('#song-hint').textContent = edit ? 'Tap a chord, then the word it should land on.' : 'Tap a heading or a chord to start from there.';
+  $('#song-hint').textContent = edit === 'move' ? 'Tap a chord, then the word it should land on.'
+    : edit === 'beats' ? 'The last chord of a part fills up its bar. Parts with the same chords change together.' : 'Tap a heading or a chord to start from there.';
 }
 function choose(id, i, name) {
   document.querySelector('#sheet .pick-me')?.classList.remove('pick-me');
@@ -145,7 +201,7 @@ function choose(id, i, name) {
   $('#song-hint').textContent = 'Now tap the word it should land on.';
 }
 function drop(id, land, word) {
-  if (!edit || pick?.id !== id) return;
+  if (edit !== 'move' || pick?.id !== id) return;
   const next = [...land];
   next[pick.i] = word;
   for (let i = pick.i - 1; i >= 0; i--) next[i] = Math.min(next[i], next[i + 1]);
@@ -155,6 +211,115 @@ function drop(id, land, word) {
   save();
   sheet();
   $('#song-hint').textContent = 'Moved. Tap another chord, or finish.';
+}
+
+// ---------- Your own songs ----------
+
+function form(rec = null) {
+  stopSong();
+  changing = rec;
+  $('#song-form').hidden = false;
+  $('#view-songs').classList.add('adding');
+  $('#form-title').textContent = rec ? 'Change this song' : 'Add a song';
+  $('#form-name').value = rec?.title || '';
+  $('#form-text').value = rec?.text || '';
+  $('#form-link').value = rec?.link || '';
+  $('#form-beats').value = rec?.beats || 0;
+  $('#form-go').textContent = rec ? 'Save' : 'Read the chords';
+  $('#form-wrong').textContent = '';
+  list();
+  $('#form-text').focus({ preventScroll: true });
+}
+function keep() {
+  const text = $('#form-text').value, chart = readChart(text, { beats: +$('#form-beats').value || undefined }), wrong = t => { $('#form-wrong').textContent = t; };
+  if (!text.trim()) return wrong('Paste a chord sheet first.');
+  if (chart.chords < 2) return wrong('I found no chords in this. It needs chord letters such as C, G or Am above the words, not the words alone.');
+  let link = $('#form-link').value.trim();
+  if (link) try { const u = new URL(link); if (!/^https?:$/.test(u.protocol)) throw 0; link = u.href; } catch { return wrong('That link doesn’t look right. Copy it from the address bar, or leave it out.'); }
+  const title = $('#form-name').value.trim() || chart.title || 'My song', old = changing;
+  const rec = old || { id: 'my-' + Date.now().toString(36), set: {}, tempo: Math.max(40, Math.min(140, chart.tempo || 70)), told: !!chart.tempo };
+  if (old && old.text !== text) delete saved.songs[old.id];
+  if (old && old.beats !== chart.beats) rec.set = {};
+  Object.assign(rec, { title, link, text, beats: chart.beats });
+  if (!old) saved.mySongs.push(rec);
+  save();
+  open(rec);
+  $('#own-box').scrollIntoView({ block: 'center' });
+}
+function ownSays() {
+  const { chart, own } = song, names = [...new Set(chart.parts.map(p => p.name))], many = new Set(chart.parts.map(seqOf)), done = [...many].filter(q => own.set[q]?.every(Boolean)).length;
+  $('#own-tap').className = done ? '' : 'main';
+  return `${names.length} part${names.length > 1 ? 's' : ''}: ${names.join(', ')}.` + chart.borrowed.map(([to, from]) => ` ${to} had no chords, so it takes those of ${from}.`).join('')
+    + (done >= many.size ? '' : done ? ' Some parts still have the beats of the sheet, or 4 for each chord.' : ` Each chord lasts ${song.beats} beats for now, unless the sheet says otherwise. Tap the beats to get them from the real song.`);
+}
+function lengthen(part, s, by) {
+  const at = plan.slots.map((x, i) => ({ ...x, i })).filter(x => x.part === part), beats = at.map(x => x.long), i = at.findIndex(x => x.i === s), step = i === at.length - 1 ? song.beats : 1;
+  if (beats[i] + by * step < 1) return;
+  beats[i] += by * step;
+  song.own.set[seqOf(parts[part])] = beats;
+  save();
+  map();
+}
+
+// The person plays the recording and taps at every chord change.
+function startTap() {
+  stopSong();
+  const first = plan.slots.findIndex(s => s.at >= (plan.sections[$('#song-part').value]?.from ?? 0));
+  tap = { runs: [{ first, taps: [] }], last: 0 };
+  edit = '';
+  sheet();
+  boxes.forEach(clear);
+  $('#tap-bar').hidden = false;
+  document.body.classList.add('playing');
+  document.documentElement.style.scrollPaddingBottom = $('#tap-bar').offsetHeight + 'px';
+  boxes[first].row.scrollIntoView({ block: 'center' });
+  tapSays();
+  $('#tap').focus({ preventScroll: true });
+}
+const tapNow = () => { const r = tap.runs.at(-1); return r.first + r.taps.length; };        // the chord the next tap is for
+function tapSays() {
+  const i = tapNow(), s = plan.slots[i], begun = tap.runs.at(-1).taps.length, name = s && plan.sections[s.part].name;
+  $('#tap-next').textContent = s ? `${begun ? 'Next' : 'First'}: ${s.chord}` : 'The end';
+  $('#tap-tip').textContent = !s ? 'Tap once more when the last chord is over.' : !begun ? `Play the recording. Tap when ${name} begins.` : boxes[i].word ? `${plan.slots[i - 1].part === s.part ? '' : name + ', '}on “${boxes[i].word.replace(/[,.;:!?]+$/, '')}”` : plan.slots[i - 1].part === s.part ? '' : `${name} begins`;
+  boxes.forEach((b, k) => { b.box.classList.toggle('on', begun > 0 && k === i - 1); b.box.classList.toggle('next', k === i); });
+}
+function onTap() {
+  const now = performance.now() / 1000;
+  if (!tap || now - tap.last < 0.2) return;
+  tap.last = now;
+  const i = tapNow();
+  tap.runs.at(-1).taps.push(now);
+  if (i >= plan.slots.length) return endTap(true);
+  const { row } = boxes[i];
+  if (row !== tap.row) { tap.row?.classList.remove('now'); tap.row = row; row.classList.add('now'); row.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' }); }
+  tapSays();
+}
+function tapAgain() {
+  const r = tap.runs.at(-1), at = plan.slots[Math.max(r.first, tapNow() - 1)].part, first = plan.slots.findIndex(s => s.part === at);
+  r.taps.length = Math.max(0, Math.min(r.taps.length, first - r.first + 1));                // the tap that began this part also ends the one before
+  tap.runs.push({ first, taps: [] });
+  tap.row?.classList.remove('now'); tap.row = null;
+  boxes[first].row.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
+  tapSays();
+}
+function endTap(use) {
+  if (!tap) return;
+  const { runs } = tap, { own } = song;
+  tap = null;
+  $('#tap-bar').hidden = true;
+  document.body.classList.remove('playing');
+  document.documentElement.style.scrollPaddingBottom = '';
+  boxes.forEach(b => { b.box.classList.remove('on', 'next'); b.row.classList.remove('now'); });
+  const got = use && fromTaps(parts, runs, song.beats, own.told ? own.tempo : 0);
+  if (!got) return;
+  for (const q in got.set) own.set[q] = got.set[q].map((b, i) => b || own.set[q]?.[i] || 0);
+  own.told = true;
+  own.tempo = song.tempo = saved.songBpm = saved.tempos[song.id] = Math.max(40, Math.min(140, got.bpm));
+  $('#song-bpm').textContent = saved.songBpm;
+  save();
+  map();
+  $('#song-found').textContent = `Beats set, at about ${got.bpm} beats a minute. Press Start to hear them with the band. If a chord comes too early or late, use Change beats. ` + $('#song-found').textContent;
+  $('#song-found').scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
 }
 
 function about() {
@@ -213,6 +378,7 @@ const since = time => (time - run.t0) / run.spb + run.skip;
 const at = beat => run.start + (run.loop ? ((beat % run.long) + run.long) % run.long : beat);
 
 export function stopSong(ask = false) {
+  endTap(false);
   if (!run) return;
   const was = run;
   run = null;
@@ -223,7 +389,7 @@ export function stopSong(ask = false) {
   document.body.classList.remove('playing');
   document.documentElement.style.scrollPaddingBottom = '';
   $('#song-bar').hidden = true;
-  boxes.forEach(b => { b.box.classList.remove('on'); b.row.classList.remove('now'); b.pre?.classList.remove('sing'); b.dots.forEach(d => d.classList.remove('p')); });
+  boxes.forEach(b => { b.box.classList.remove('on'); b.row.classList.remove('now'); b.pre?.classList.remove('sing'); b.tail?.forEach(r => r.classList.remove('now')); b.dots.forEach(d => d.classList.remove('p')); });
   if (ask || was.over) sum(was);
 }
 
@@ -233,7 +399,7 @@ function book() {
   while (run.bar * per < ahead) {
     const beat = run.bar * per, time = run.t0 + (beat - run.skip) * spb;
     if (!run.loop && beat >= run.long) {       // come to rest on the last chord
-      if (beat === run.long) { const c = plan.bars.at(-1).chords.at(-1)[0]; band.bar(Math.max(time, ear.now), spb, { chords: [[song.shapes ? plan.slots[0].chord : c, per]], beats: per, level: 0 }); }
+      if (beat === run.long) { const c = plan.bars.at(-1).chords.at(-1)[0]; band.bar(Math.max(time, ear.now), spb, { chords: [[song.shapes ? plan.slots[0].real : c, per]], beats: per, level: 0 }); }
       run.bar++;
       if (beat > run.long) return;
       continue;
@@ -301,6 +467,11 @@ function follow(now) {
     hands(beat);
   }
   b.dots.forEach((d, k) => d.classList.toggle('p', beat - s.at >= k));
+  // Lines without a chord of their own share out the time of the one that holds.
+  if (b.tail) {
+    const rows = [b.row, ...b.tail], row = rows[Math.min(rows.length - 1, Math.floor((beat - s.at) / s.long * rows.length))];
+    if (row !== run.row) { run.row?.classList.remove('now'); run.row = row; row.classList.add('now'); row.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' }); }
+  }
   // Words sung just before the next chord.
   const next = plan.slots[i + 1];
   if (next && next.at - beat <= (s.long > 3 ? 3 : 2)) boxes[i + 1].pre?.classList.add('sing');
