@@ -8,6 +8,7 @@ import { stringShare } from './dsp.js';
 import { INSTRUMENTS, chordNotes } from './instruments.js';
 import { hearChord, inShort } from './judge.js';
 import { mapSong, shapeAs } from './lyrics.js';
+import { cues, timeWords } from './sing.js';
 import { NAMES, SONGS, keysOf, layOut, near, plainParts } from './songs.js';
 import { $, delay, ear, make, note, save, saved, state, tint } from './state.js';
 import { StrumWatch } from './strums.js';
@@ -15,7 +16,7 @@ import { practise } from './view-chord.js';
 
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const GOT = { right: 'Right', nearly: 'Nearly', wrong: 'Not yet', none: 'Not heard' }, SIGN = { right: '✓', nearly: '~', wrong: '✕', none: '–' };
-let song, parts, plan, boxes = [], who = 'you', run = null, starting = false, edit = '', pick = null, tap = null, changing = null;
+let song, parts, plan, boxes = [], rows = [], sung = [], who = 'you', run = null, starting = false, edit = '', pick = null, tap = null, changing = null;
 
 const mine = () => (saved.songs[song.id] ??= { text: '', kinds: {}, move: {}, order: 'album' });
 // A song someone added: its chord sheet is read again each time, so a better reader helps old songs too.
@@ -134,6 +135,7 @@ function map() {
 function sheet() {
   const { move, kinds } = mine(), beatsOn = edit === 'beats';
   boxes = [];
+  rows = [];
   let n = 0;
   $('#sheet').replaceChildren(...parts.map((p, k) => {
     const head = make('button', { textContent: plan.sections[k].name }), top = make('div', { className: 'part-head' }, head);
@@ -144,18 +146,17 @@ function sheet() {
       top.append(sel);
     }
     return make('div', { className: 'part' }, top, ...p.lines.map((l, r) => {
-      const id = p.src + '-' + ((p.row || 0) + r), words = p.words ? p.words[r] : [], count = words.length, row = make('div', { className: 'line' });
+      const id = p.src + '-' + ((p.row || 0) + r), words = p.words ? p.words[r] : [], count = words.length, row = make('div', { className: count ? 'line sung' : 'line' }), spans = [];
       // Where each chord lands. If this line has another number of words than the charts, keep the same place along it.
       let min = 0;
       const land = l.on.map(([, , w], i) => (min = Math.max(min, Math.min(count + 1, move[id]?.[i] ?? (w > l.words ? count + 1 : count === l.words || l.words < 2 ? Math.min(w, count) : Math.round(1 + (w - 1) * (count - 1) / (l.words - 1)))))));
-      const say = (from, to) => make('p', {}, ...words.slice(from, to).flatMap((w, i) => { const x = make('span', { textContent: w }); x.onclick = () => drop(id, land, from + i + 1); return [x, ' ']; }));
-      let pre = null;
+      const say = (from, to) => make('p', {}, ...words.slice(from, to).flatMap((w, i) => { const x = make('span', { textContent: w }); x.onclick = () => drop(id, land, from + i + 1); spans.push(x); return [x, ' ']; }));
+      rows.push({ row, spans, words, land, part: k, at: l.on.map((_, i) => plan.slots[n + i].at) });
       if (!l.on.length) {                      // a whole line sung while the chord before still holds
-        row.append(pre = make('div', { className: 'k pre' }, make('small', { textContent: n ? `still ${plan.slots[n - 1].chord}` : '\u00a0' }), say(0, count)));
-        if (n) (boxes[n - 1].tail ??= []).push(row);
+        row.append(make('div', { className: 'k pre' }, make('small', { textContent: n ? `still ${plan.slots[n - 1].chord}` : '\u00a0' }), say(0, count)));
         return row;
       }
-      if (count && land[0] > 1) row.append(pre = make('div', { className: 'k pre' }, make('small', { textContent: n ? `still ${plan.slots[n - 1].chord}` : '\u00a0' }), say(0, land[0] - 1)));   // sung while the chord before still holds
+      if (count && land[0] > 1) row.append(make('div', { className: 'k pre' }, make('small', { textContent: n ? `still ${plan.slots[n - 1].chord}` : '\u00a0' }), say(0, land[0] - 1)));   // sung while the chord before still holds
       l.on.forEach(([, long], i) => {
         const s = n++, { chord, real, part } = plan.slots[s], name = make('button', {}, make('b', { textContent: chord }), ...(real === chord ? [] : [make('small', { textContent: `for ${real}` })]), make('span', { className: 'got' }));
         const dots = make('i', { ariaHidden: 'true' }, ...Array.from({ length: long }, (_, d) => make('u', { className: d % song.beats ? '' : 'one' }))), box = make('div', { className: 'k' }, name);
@@ -168,11 +169,14 @@ function sheet() {
         }
         row.append(box);
         name.onclick = () => (edit === 'move' ? count && choose(id, i, name) : start(plan.slots[s].at));
-        boxes.push({ box, row, name, dots: [...dots.children], pre: i ? null : pre, word: words[land[i] - 1] || '' });
+        boxes.push({ box, row, name, dots: [...dots.children], word: words[land[i] - 1] || '' });
       });
       return row;
     }));
   }));
+  sung = timeWords(rows, plan.beats, song.beats);
+  for (const w of sung) { w.span = rows[w.line].spans[w.i]; if (!w.i) Object.assign(rows[w.line], { t: w.t, to: w.to }); }
+  for (const r of rows) if (r.at.length) { r.t = Math.min(r.t ?? Infinity, r.at[0]); r.to ??= r.at[0]; }
   tools();
 }
 function turnOn(what) {
@@ -354,19 +358,21 @@ async function start(from) {
   if (part) from = from >= part.from && from < part.to ? from : part.from;
   from = Math.floor(from / per) * per;
   const start_ = part ? part.from : 0, end = part ? part.to : plan.beats, band = new Band(ear.ctx, sounds, ear.out);
-  run = { spb, per, loop, start: start_, end, skip: from - start_, long: end - start_, t0: ear.now + 0.35 + per * spb, bar: (from - start_) / per, stroke: 0, band, watch: null, seen: new Map(), all: [], shown: '', row: null, tick: -99, hush: 0, probe: null };
+  // Count one bar in, or two when the words begin so early that one bar has no room for the 3, 2, 1.
+  const show = script(from, start_, end, loop), early = show.first.lit[0]?.t - (from - start_), lead = early < -per ? per * 2 : per;
+  run = { spb, per, lead, loop, start: start_, end, skip: from - start_, long: end - start_, t0: ear.now + 0.35 + lead * spb, bar: (from - start_) / per, stroke: 0, band, watch: null, seen: new Map(), all: [], shown: '', row: null, aim: null, lit: null, show, soon: early < 0, tick: -99, hush: 0, probe: null };
   setOut(saved.songOut === 'spk' || (who === 'jojo' && saved.songOut === 'spk'));
   boxes.forEach(clear);
   $('#song-sum').hidden = true;
   $('#song-bar').hidden = false;
   document.body.classList.add('playing');
   document.documentElement.style.scrollPaddingBottom = $('#song-bar').offsetHeight + 'px';
-  // Count one bar in. With it comes a piano chord: if the mic hears that, the band isn't in earphones.
-  for (let b = 0; b < per; b++) ear.click(run.t0 + (b - per) * spb, !b, band.master);
+  // With the count comes a piano chord: if the mic hears that, the band isn't in earphones.
+  for (let b = 0; b < lead; b++) ear.click(run.t0 + (b - lead) * spb, !(b % per), band.master);
   say('', 'Get ready');
   if (ear.on && who === 'you') {
     listen();
-    if (saved.songOut === 'ear') { run.probe = run.t0 - per * spb; band.hello(plan.bars[(start_ + run.skip) / per].chords[0][0], run.probe); }
+    if (saved.songOut === 'ear') { run.probe = run.t0 - lead * spb; band.hello(plan.bars[(start_ + run.skip) / per].chords[0][0], run.probe); }
   }
   hands(at(0));
   requestAnimationFrame(tick);
@@ -389,7 +395,9 @@ export function stopSong(ask = false) {
   document.body.classList.remove('playing');
   document.documentElement.style.scrollPaddingBottom = '';
   $('#song-bar').hidden = true;
-  boxes.forEach(b => { b.box.classList.remove('on'); b.row.classList.remove('now'); b.pre?.classList.remove('sing'); b.tail?.forEach(r => r.classList.remove('now')); b.dots.forEach(d => d.classList.remove('p')); });
+  boxes.forEach(b => { b.box.classList.remove('on'); b.row.classList.remove('now'); b.dots.forEach(d => d.classList.remove('p')); });
+  rows.forEach(r => r.row.classList.remove('now'));
+  light(was, null);
   if (ask || was.over) sum(was);
 }
 
@@ -426,13 +434,14 @@ function tick() {
   book();
   const now = since(ear.now - Math.min(ear.ctx.outputLatency || 0, 0.3)), first = run.skip;
   if (now < first) {
-    const c = Math.floor(now - first + run.per) + 1;
-    if (c !== run.tick && c > 0) { run.tick = c; say('', String(c), run.leak ? LEAK : 'Get ready'); }
+    const c = Math.floor(now - first + run.lead) + 1;
+    if (c !== run.tick && c > 0) { run.tick = c; say('', run.soon ? 'Get ready' : String(c), run.leak ? LEAK : run.soon ? '' : 'Get ready'); }
   } else if (run.tick > -99) {
     run.tick = -99;
     if (run.leak) say('', 'I can hear the band', LEAK); else rest();
     run.hush = ear.now + (run.leak ? 6 : 0);
   }
+  sing(now);
   if (now >= first) follow(now);
   settle(since(ear.now - delay() - 0.4));
   if (run.hush && ear.now > run.hush) { run.hush = 0; rest(); }
@@ -446,35 +455,59 @@ function rest() {
   else say('', 'Strum along');
 }
 
-// Light the chord that is on, and keep its line in the middle of the screen.
+// What the sheet does during a run, in beats from the start of the part: the words, the line being sung, and the line to
+// scroll to, which comes up as soon as its countdown begins. Round and round needs two: `first` starts where the person
+// chose, `again` is every later time.
+function script(from, start, end, loop) {
+  const make = (from, before) => {
+    const words = sung.filter(w => w.to >= from && w.to < end), lit = cues(words, before), lines = rows.filter(r => r.to >= from && r.to < end);
+    const ahead = new Map();
+    for (const c of lit) if (c.n && !ahead.has(c.w.line)) ahead.set(c.w.line, c.t);
+    const now = lines.map(r => ({ t: r.t, row: r.row })), aim = lines.map(r => ({ t: Math.min(r.t, ahead.get(rows.indexOf(r)) ?? r.t), row: r.row }));
+    return Object.fromEntries(Object.entries({ lit, now, aim }).map(([k, list]) => [k, list.map(c => ({ ...c, t: c.t - start }))]));
+  };
+  const first = make(from, null), last = sung.filter(w => w.to >= start && w.to < end).at(-1);
+  return { first, again: loop ? make(start, last && { ...last, t: last.t - (end - start) }) : null, row: boxes[slotAt(from)].row };
+}
+// The newest thing on one of those lists.
+function latest(what, now) {
+  const pass = run.loop ? Math.max(0, Math.floor(now / run.long)) : 0;
+  let best = null;
+  for (let k = run.loop ? pass + 1 : 0; k >= Math.max(0, pass - 1); k--) {
+    const c = (k ? run.show.again : run.show.first)[what].findLast(c => c.t + k * run.long <= now + 1e-6);
+    if (c && (!best || c.t + k * run.long > best.t)) best = { ...c, t: c.t + k * run.long };
+  }
+  return best;
+}
+function light(on, cue) {
+  const key = cue?.w ? cue.w.line + '-' + cue.w.i + '-' + (cue.n || 0) : '';
+  if (on.lit?.key === key) return;
+  on.lit?.span?.classList.remove('lit');
+  on.lit?.span?.removeAttribute('data-count');
+  const span = cue?.w?.span;
+  on.lit = { key, span };
+  if (cue?.n) span.dataset.count = cue.n; else span?.classList.add('lit');
+}
+// Count down to each line, light each word as it is sung, and keep the line in the middle of the screen.
+function sing(now) {
+  light(run, latest('lit', now));
+  const row = latest('now', now)?.row || run.show.row, aim = latest('aim', now)?.row || run.show.row;
+  if (row !== run.row) { run.row?.classList.remove('now'); run.row = row; row.classList.add('now'); }
+  if (aim !== run.aim) { run.aim = aim; aim.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' }); }
+}
+// Light the chord that is on.
 function follow(now) {
   if (!run.loop && now >= run.long) return;
   const beat = at(now), i = slotAt(beat), s = plan.slots[i], b = boxes[i];
   if (run.shown !== i) {
     boxes[run.shown]?.box.classList.remove('on');
     boxes[run.shown]?.dots.forEach(d => d.classList.remove('p'));
-    boxes[run.shown]?.pre?.classList.remove('sing');
     run.shown = i;
     b.box.classList.add('on');
-    b.pre?.classList.remove('sing');
     if (!run.seen.get(turn(now, i))) clear(b);
-    if (b.row !== run.row) {
-      run.row?.classList.remove('now');
-      run.row = b.row;
-      b.row.classList.add('now');
-      b.row.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' });
-    }
     hands(beat);
   }
   b.dots.forEach((d, k) => d.classList.toggle('p', beat - s.at >= k));
-  // Lines without a chord of their own share out the time of the one that holds.
-  if (b.tail) {
-    const rows = [b.row, ...b.tail], row = rows[Math.min(rows.length - 1, Math.floor((beat - s.at) / s.long * rows.length))];
-    if (row !== run.row) { run.row?.classList.remove('now'); run.row = row; row.classList.add('now'); row.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' }); }
-  }
-  // Words sung just before the next chord.
-  const next = plan.slots[i + 1];
-  if (next && next.at - beat <= (s.long > 3 ? 3 : 2)) boxes[i + 1].pre?.classList.add('sing');
 }
 let drawn = '';
 function hands(beat) {

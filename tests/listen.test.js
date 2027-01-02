@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { ChordEar, OnsetFinder, StringEar, median, midiToHz, struckNear, strumLevel, strumWay, triad } from '../js/dsp.js';
 import { INSTRUMENTS, chordNotes } from '../js/instruments.js';
 import { hearChord } from '../js/judge.js';
+import { cues, timeWords } from '../js/sing.js';
 import { SONGS, layOut, near, plainParts } from '../js/songs.js';
 import { mapSong } from '../js/lyrics.js';
 
@@ -283,4 +284,35 @@ test('Goodness of God and Cornerstone keep time with their recordings', () => {
   }
   const stone = SONGS.find(s => s.id === 'cornerstone'), p = plainParts(stone);
   assert.ok(Math.abs(start(stone, p, 'Chorus 1') - 28.05) < 1.5);
+});
+test('every word gets a time: in order, on its chord, with a countdown where there is room', () => {
+  const all = [];
+  for (const song of SONGS) {
+    const parts = plainParts(song), { slots, beats } = layOut(song, parts, 'ukulele');
+    let n = 0;
+    // Where the words aren't in the repo, use as many stand-in words as the charts have.
+    const lines = parts.flatMap((p, part) => p.lines.map((l, r) => ({ part, words: p.words?.[r] || Array(l.words).fill('la'), land: l.on.map(o => o[2]), at: l.on.map(() => slots[n++].at) })));
+    const words = timeWords(lines, beats, song.beats);
+    assert.equal(words.length, lines.reduce((k, l) => k + l.words.length, 0));
+    words.forEach((w, k) => {
+      assert.ok(Number.isFinite(w.t) && w.long > 0.1, `${song.title}: word ${k} ${w.t} ${w.long}`);
+      if (k) assert.ok(w.t > words[k - 1].t, `${song.title}: word ${k} comes before the one it follows`);
+      const c = lines[w.line].land.indexOf(w.i + 1);
+      if (c >= 0) assert.equal(w.t, lines[w.line].at[c]);
+    });
+    const shown = cues(words);
+    shown.forEach((c, k) => { if (k) assert.ok(c.t >= shown[k - 1].t, `${song.title}: cue ${k}`); if (c.n) assert.ok(Number.isInteger(c.t) && c.t <= c.w.t - 0.5); });
+    all.push([song.id, lines, shown]);
+  }
+  // Goodness of God: the chorus starts one word ahead of its chord, and has a full 3, 2, 1.
+  const [, lines, shown] = all.find(a => a[0] === 'goodness-of-god'), line = lines.findIndex(l => l.part === 1);
+  assert.deepEqual(shown.filter(c => c.w?.line === line && c.n).map(c => c.n), [3, 2, 1]);
+  const first = shown.find(c => c.w?.line === line && !c.n);
+  assert.ok(first.t < lines[line].at[0] && first.t >= lines[line].at[0] - 1);
+});
+test('words with no chord of their own, and words after the last chord, still get a time', () => {
+  const lines = [{ words: ['one', 'two', 'three'], land: [1], at: [0], part: 0 }, { words: ['four', 'five'], land: [], at: [], part: 0 }, { words: ['six', 'seven'], land: [2, 3], at: [8, 12], part: 0 }];
+  const t = timeWords(lines, 16).map(w => w.t);
+  assert.equal(t[0], 0); assert.equal(t[6], 8);
+  assert.ok(t.every((x, i) => !i || x > t[i - 1]) && t[3] > 2 && t[5] >= 6.5, t.join());
 });

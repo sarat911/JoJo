@@ -27,6 +27,7 @@ Then open http://localhost:8000 in Chrome.
 | `js/patterns.js` | Strumming patterns, and matching strums to them |
 | `js/instruments.js` | Strings and chord shapes |
 | `js/songs.js` | Songs: the chords, how long each lasts and which word it lands on |
+| `js/sing.js` | Works out when each word is sung, and the 3, 2, 1 before a line |
 | `js/lyrics.js` | Finds the verses, choruses and bridge in pasted words |
 | `js/chart.js` | Reads a chord sheet someone pastes for a song of their own |
 | `js/beats.js` | Turns taps at the chord changes into a tempo and beats |
